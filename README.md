@@ -1,5 +1,7 @@
 # Les Abeilles — Batailles de l'Empire
 
+**Jouer : https://lekstonjm.github.io/les-abeilles/**
+
 Jeu de stratégie napoléonien en **PWA** (installable, jouable hors ligne), hommage aux grands jeux
 d'ordres écrits et d'estafettes. Vous êtes l'Empereur (ou son adversaire) : vous ne quittez pas votre
 tente, vous observez la bataille **à la longue-vue** et vous commandez **par dépêches**.
