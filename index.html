@@ -120,6 +120,21 @@
       <div class="hud-cart center"><span id="hudClock">--h--</span><span id="hudTurn"></span><span id="hudWeather"></span></div>
       <div class="hud-cart right"><span id="hudSide"></span><span id="hudCouriers"></span></div>
     </div>
+    <button id="rose" title="Rose des vents — toucher pour regarder au nord">
+      <svg viewBox="-50 -50 100 100"><g id="roseCard">
+        <circle r="46" fill="rgba(244,234,210,.92)" stroke="#c9a043" stroke-width="3"/>
+        <circle r="38" fill="none" stroke="#7a5a22" stroke-width=".8"/>
+        <g fill="#c9a043" stroke="#5a3e12" stroke-width=".6"><path d="M0-34L5-5 34 0 5 5 0 34-5 5-34 0-5-5Z" transform="rotate(45)" opacity=".7"/></g>
+        <path d="M0-36L6 0H-6Z" fill="#7a1d1d"/><path d="M0 36L6 0H-6Z" fill="#1b2440"/>
+        <path d="M-36 0L0-6V6Z" fill="#1b2440"/><path d="M36 0L0-6V6Z" fill="#1b2440"/>
+        <circle r="3.5" fill="#c9a043" stroke="#5a3e12"/>
+        <g font-family="FellSC, serif" font-size="11" text-anchor="middle" fill="#2a1c10">
+          <text y="-38.5" fill="#7a1d1d" font-size="12">N</text><text y="46">S</text><text x="43" y="4">E</text><text x="-43" y="4">O</text>
+        </g></g>
+        <path d="M0-50L-5-41H5Z" fill="#7a1d1d"/>
+      </svg>
+      <span id="roseWord">nord</span>
+    </button>
     <div id="phaseBanner"></div>
     <div id="hudBottom">
       <button class="tool" id="tObj" title="Ordre du jour (O)"><svg><use href="#i-flag"/></svg><span>Objectifs</span></button>

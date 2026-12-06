@@ -145,6 +145,10 @@ h3 { font-family: 'FellSC', serif; font-weight: normal; margin: 14px 0 6px; colo
 #spy .ring { position: absolute; left: 50%; top: 50%; width: calc(min(88vh, 88vw) + 8px); height: calc(min(88vh, 88vw) + 8px); transform: translate(-50%, -50%);
   border-radius: 50%; border: 10px solid #9a7430; box-shadow: inset 0 0 0 2px #f1d58a, inset 0 0 40px rgba(0,0,0,.65), 0 0 0 3px #3b2a10, 0 0 0 7px #c9a043; }
 
+#rose { z-index: 3; position: absolute; left: max(12px, env(safe-area-inset-left)); top: calc(max(8px, env(safe-area-inset-top)) + 62px); width: 74px; padding: 0; background: none; border: 0; display: flex; flex-direction: column; align-items: center; filter: drop-shadow(0 3px 5px rgba(0,0,0,.45)); }
+#rose svg { width: 74px; height: 74px; display: block; }
+#rose span { margin-top: 2px; font: italic 12px 'Fell', Georgia, serif; color: var(--paper); background: rgba(27,36,64,.82); border: 1px solid var(--gold); border-radius: 9px; padding: 0 7px; white-space: nowrap; }
+@media (max-height: 520px) { #rose { top: 52px; left: 8px; width: 54px; } #rose svg { width: 54px; height: 54px; } #rose span { font-size: 11px; } }
 #hudTop { z-index: 3; position: absolute; top: max(8px, env(safe-area-inset-top)); left: 0; right: 0; display: flex; justify-content: space-between; align-items: flex-start; padding: 0 10px; pointer-events: none; gap: 8px; }
 .hud-cart {
   pointer-events: auto; background: linear-gradient(#f4e8c8, #dcc697); border: 2px solid var(--gold); color: var(--ink);

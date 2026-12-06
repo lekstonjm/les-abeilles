@@ -7,7 +7,7 @@ import {
 import { aiOrders } from './ai.js';
 import { composeOrderText, letterHeader, signature } from './orders.js';
 import { landmarksById } from './terrain.js';
-import { drawMap, mapHit, ENEMY_WORD } from './mapview.js';
+import { drawMap, mapHit, ENEMY_WORD, bearingWord } from './mapview.js';
 import { le, de } from './fr.js';
 
 const $ = (s) => document.querySelector(s);
@@ -551,6 +551,15 @@ function followCourier(id, auto) {
   toast(`${auto ? 'La longue-vue suit' : 'Vous suivez'} l'estafette partie pour « ${u.name} ». Faites glisser la vue pour reprendre la main.`);
 }
 
+let roseYaw = null;
+function updateRose() {
+  const y = G.dio.yaw;
+  if (roseYaw !== null && Math.abs(y - roseYaw) < 0.002) return;
+  roseYaw = y;
+  $('#roseCard').setAttribute('transform', `rotate(${(y * 180) / Math.PI})`);
+  $('#roseWord').textContent = bearingWord(y);
+}
+
 function stopFollow() {
   if (!G.follow) return;
   G.follow = null;
@@ -662,6 +671,11 @@ function initMapControls() {
   mc.addEventListener('wheel', (e) => { e.preventDefault(); zoomMapAt(Math.exp(-e.deltaY * 0.0015), ...rel(e)); }, { passive: false });
   $('#mapZoomIn').onclick = () => zoomMapAt(1.5, mc.clientWidth / 2, mc.clientHeight / 2);
   $('#mapZoomOut').onclick = () => zoomMapAt(1 / 1.5, mc.clientWidth / 2, mc.clientHeight / 2);
+  $('#rose').onclick = () => {
+    stopFollow();
+    G.dio.yaw = 0;
+    toast('La longue-vue se tourne plein nord.');
+  };
   $('#mapKey').onclick = () => { $('#mapLegend').hidden = !$('#mapLegend').hidden; };
   $('#mapHome').onclick = () => { G.mapCam = { zoom: 1, cx: 2500, cz: 1800 }; renderMap(); };
   $('#mapHq').onclick = () => { const h = hqPos(G.st, G.side); G.mapCam = { zoom: 2.5, cx: h.x, cz: h.z }; clampMap(); renderMap(); };
@@ -1019,6 +1033,7 @@ function loop(now) {
   G.dio.sync(st, G.side, dt, fx);
   G.dio.render();
   updateLabels();
+  updateRose();
   const spy = G.dio.spyglassAmount();
   $('#spy').style.opacity = spy;
   $('#tent').style.opacity = 1 - spy;

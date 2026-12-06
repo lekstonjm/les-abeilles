@@ -1,5 +1,5 @@
 // Service worker : tout le jeu est mis en cache pour jouer hors ligne.
-const CACHE = 'abeilles-v5';
+const CACHE = 'abeilles-v6';
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/main.js', 'js/sim.js', 'js/ai.js', 'js/orders.js', 'js/render.js', 'js/mapview.js', 'js/terrain.js', 'js/scenarios.js', 'js/fr.js',

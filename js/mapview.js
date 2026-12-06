@@ -112,10 +112,28 @@ export function drawMap(cv, scn, st, side, opts = {}) {
     const [hx, hy] = P(hq.x, hq.z);
     const half = ((opts.fov || 50) * Math.PI) / 180 * 0.5 * (W / H > 1 ? 1.4 : 1);
     const R = 2600 * k;
-    g.fillStyle = 'rgba(201,160,67,.16)';
+    const grad = g.createRadialGradient(hx, hy, 0, hx, hy, R);
+    grad.addColorStop(0, 'rgba(201,160,67,.42)'); grad.addColorStop(1, 'rgba(201,160,67,.08)');
+    g.fillStyle = grad;
     g.beginPath(); g.moveTo(hx, hy);
-    for (const a of [opts.yaw - half, opts.yaw + half]) g.lineTo(hx - Math.sin(a) * R, hy - Math.cos(a) * R);
+    const N = 16;
+    for (let i = 0; i <= N; i++) { const a = opts.yaw - half + (2 * half * i) / N; g.lineTo(hx - Math.sin(a) * R, hy - Math.cos(a) * R); }
     g.closePath(); g.fill();
+    g.setLineDash([6, 5]); g.strokeStyle = 'rgba(122,29,29,.55)'; g.lineWidth = 1.3;
+    g.beginPath();
+    for (const a of [opts.yaw - half, opts.yaw + half]) { g.moveTo(hx, hy); g.lineTo(hx - Math.sin(a) * R, hy - Math.cos(a) * R); }
+    g.stroke(); g.setLineDash([]);
+    // flèche du regard
+    const L = Math.min(90, Math.max(46, 700 * k)), ax = hx - Math.sin(opts.yaw) * L, ay = hy - Math.cos(opts.yaw) * L;
+    g.strokeStyle = '#7a1d1d'; g.fillStyle = '#7a1d1d'; g.lineWidth = 2.4;
+    g.beginPath(); g.moveTo(hx, hy); g.lineTo(ax, ay); g.stroke();
+    const ang = Math.atan2(ay - hy, ax - hx);
+    g.beginPath(); g.moveTo(ax + Math.cos(ang) * 9, ay + Math.sin(ang) * 9);
+    g.lineTo(ax + Math.cos(ang + 2.5) * 9, ay + Math.sin(ang + 2.5) * 9);
+    g.lineTo(ax + Math.cos(ang - 2.5) * 9, ay + Math.sin(ang - 2.5) * 9); g.closePath(); g.fill();
+    g.font = 'italic 12px Fell, Georgia, serif'; g.textAlign = Math.cos(ang) < -0.3 ? 'right' : 'left';
+    g.fillText(`votre regard · ${bearingWord(opts.yaw)}`, ax + Math.cos(ang) * 14, ay + Math.sin(ang) * 14 + 4);
+    g.textAlign = 'left';
   }
 
   // repères
@@ -223,6 +241,10 @@ export function drawMap(cv, scn, st, side, opts = {}) {
   return view;
 }
 
+const WINDS = ['nord', 'nord-nord-est', 'nord-est', 'est-nord-est', 'est', 'est-sud-est', 'sud-est', 'sud-sud-est', 'sud', 'sud-sud-ouest', 'sud-ouest', 'ouest-sud-ouest', 'ouest', 'ouest-nord-ouest', 'nord-ouest', 'nord-nord-ouest'];
+// cap (en degrés, sens horaire depuis le nord) du regard de la caméra
+export const bearingOf = (yaw) => ((((-yaw * 180) / Math.PI) % 360) + 360) % 360;
+export const bearingWord = (yaw) => WINDS[Math.round(bearingOf(yaw) / 22.5) % 16];
 export const ENEMY_WORD = { inf: 'Infanterie ennemie', cav: 'Cavalerie ennemie', art: 'Artillerie ennemie', ship: 'Vaisseau ennemi', frigate: 'Frégate ennemie' };
 function shortName(n) { return n.replace(/^(Division|Colonne|Avant-garde|Brigade de|Corps de|Escadre de|Escadre d')\s*/i, '').slice(0, 26); }
 
