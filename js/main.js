@@ -133,6 +133,7 @@ async function enterGame(st) {
   G.seen = { A: 0, B: 0 };
   G.cameraBySide = {};
   G.briefed = {};
+  G.follow = null;
   if (G.mapCam) G.mapCam.init = false;
   show('game');
   checkRotate();
@@ -250,6 +251,10 @@ function startPlayback() {
   $('#playCtl').hidden = false;
   setSpeed(G.speed);
   banner(`Le temps s'écoule jusqu'à ${fmtTime(st.turnEnd)}`);
+  if (!G.follow) {
+    const c = st.couriers.find((x) => x.side === G.side && x.phase === 'out' && st.time - x.sentT < 1);
+    if (c) followCourier(c.id, true);
+  }
 }
 
 function finishTurn() {
@@ -408,6 +413,7 @@ function initPanels() {
 }
 
 function toggleSpy() {
+  stopFollow();
   const d = G.dio;
   if (d.fovTarget < 30) d.setFov(50); else d.setFov(11);
 }
@@ -509,9 +515,11 @@ function renderDispatches() {
   for (const s of [...st.sides[side].sent].reverse().slice(0, 12)) {
     const u = unitById(st, s.unitId);
     const label = { out: `partie à ${fmtTime(s.sentT)}, en route`, delivered: `partie à ${fmtTime(s.sentT)}, sans nouvelles`, back: `partie à ${fmtTime(s.sentT)}, revenue`, lost: `partie à ${fmtTime(s.sentT)}, sans nouvelles` }[s.state];
-    rows.push(`<div class="d"><span class="s">${label}</span><span>${u ? u.name : '?'}</span></div>`);
+    const live = st.couriers.find((c) => c.id === s.courierId);
+    rows.push(`<div class="d"><span class="s">${label}</span><span>${u ? u.name : '?'}</span>${live ? `<button data-follow="${live.id}">suivre à la longue-vue</button>` : ''}</div>`);
   }
   box.innerHTML = rows.length ? rows.join('') : '<span class="muted">Aucune dépêche expédiée pour l\'instant.</span>';
+  box.querySelectorAll('[data-follow]').forEach((b) => (b.onclick = () => { closePanels(); followCourier(b.dataset.follow); }));
   box.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = () => { cancelQueued(st, side, b.dataset.cancel); renderDesk(); updateHud(); }));
 }
 
@@ -524,7 +532,7 @@ function sealOrder() {
   order.text = composeOrderText(st, G.side, order);
   const free = couriersFree(st, G.side);
   issueOrder(st, G.side, order);
-  toast(free > 0 ? `Une estafette part au galop vers ${u.name}.` : `Tous les cavaliers sont en course : la dépêche attendra le prochain retour.`);
+  toast(free > 0 ? `Une estafette se met en selle pour ${u.name} : elle partira au galop dès que le temps s'écoulera.` : `Tous les cavaliers sont en course : la dépêche attendra le prochain retour.`);
   G.form = { unitId: null, action: null, target: null };
   renderDesk();
   updateHud();
@@ -532,6 +540,20 @@ function sealOrder() {
 
 function highlightTarget(id) {
   for (const el of G.labelEls || []) el.el.classList.toggle('target', el.id === id);
+}
+
+/* ---- suivre une estafette ---- */
+function followCourier(id, auto) {
+  const c = G.st.couriers.find((x) => x.id === id);
+  if (!c) return;
+  G.follow = { id, unitId: c.unitId };
+  const u = unitById(G.st, c.unitId);
+  toast(`${auto ? 'La longue-vue suit' : 'Vous suivez'} l'estafette partie pour « ${u.name} ». Faites glisser la vue pour reprendre la main.`);
+}
+
+function stopFollow() {
+  if (!G.follow) return;
+  G.follow = null;
 }
 
 /* ---- carte ---- */
@@ -850,6 +872,7 @@ function initViewControls() {
     if (pinch && ptrs.size === 2) {
       const [a, b] = [...ptrs.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
+      stopFollow();
       G.dio.setFov(pinch.fov * (pinch.d / Math.max(10, d)));
       G.dio.fov = G.dio.fovTarget;
       return;
@@ -858,6 +881,7 @@ function initViewControls() {
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       drag.moved += Math.abs(dx) + Math.abs(dy);
       drag.x = e.clientX; drag.y = e.clientY;
+      if (drag.moved > 6) stopFollow();
       const k = ((G.dio.fov * Math.PI) / 180) / cv.clientHeight;
       G.dio.addLook(dx * k, dy * k);
       return;
@@ -884,6 +908,7 @@ function initViewControls() {
   cv.addEventListener('pointercancel', up);
   cv.addEventListener('wheel', (e) => {
     e.preventDefault();
+    stopFollow();
     G.dio.setFov(G.dio.fovTarget * Math.exp(e.deltaY * 0.0012));
   }, { passive: false });
 }
@@ -967,6 +992,16 @@ function loop(now) {
       if (st.time >= st.turnEnd - 1e-6 || st.result) { G.acc = 0; break; }
     }
     if (st.time >= st.turnEnd - 1e-6 || st.result) finishTurn();
+  }
+  if (G.follow) {
+    const c = st.couriers.find((x) => x.id === G.follow.id);
+    const p = G.dio.courierPos(G.follow.id);
+    if (!c || c.phase !== 'out') {
+      const u = unitById(st, G.follow.unitId);
+      if (c && c.phase === 'back') toast(`L'estafette a remis la dépêche à « ${u.name} » et tourne bride.`);
+      else if (!c) toast(`On a perdu de vue l'estafette envoyée à « ${u.name} »…`);
+      stopFollow();
+    } else if (p) G.dio.track(p, dt);
   }
   const fx = G.fx; G.fx = [];
   G.dio.sync(st, G.side, dt, fx);

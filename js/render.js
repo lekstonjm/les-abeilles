@@ -983,7 +983,7 @@ export class Diorama {
       }
     }
     this.updateUnits(st, dtReal);
-    this.updateCouriers(st, side, spy);
+    this.updateCouriers(st, side, spy, dtReal);
     this.updateSmoke(st, dtReal, fx);
     for (const m of this.mills) m.rotation.z += dtReal * 0.6;
     if (this.sea) this.updateSea();
@@ -1124,14 +1124,43 @@ export class Diorama {
     for (const p of dirty) for (const m of Object.values(this.pools[p])) m.instanceMatrix.needsUpdate = true;
   }
 
-  updateCouriers(st, side, spy) {
+  updateCouriers(st, side, spy, dt = 0.016) {
     const P = this.pools.cav;
     const zero = new THREE.Matrix4().makeScale(0, 0, 0);
     const { mat4, q, v3, s3, eul } = this;
     if (!this.courierColored) this.courierColored = {};
+    if (!this.courierViews) this.courierViews = new Map();
+    const seen = new Set();
     let k = 0;
     for (const c of st.couriers) {
       if (k >= this.courierCap) break;
+      seen.add(c.id);
+      // position lissée (la simulation avance par bonds de 10 secondes)
+      let cv = this.courierViews.get(c.id);
+      const hq = hqPos(st, c.side);
+      let tx = c.x, tz = c.z;
+      if (!this.scn.naval) {
+        // l'estafette en selle attend devant la tente, sur le chemin qu'elle va prendre
+        let nxt = null;
+        for (const w of c.path || []) if (Math.hypot(w.x - hq.x, w.z - hq.z) > 60) { nxt = w; break; }
+        if (!nxt) nxt = { x: hq.x + 1, z: hq.z + 1 };
+        const d = Math.hypot(c.x - hq.x, c.z - hq.z);
+        const wait = 130;
+        if (d < wait) {
+          const ref = c.phase === 'out' || d < 20 ? nxt : { x: c.x + (c.x - hq.x), z: c.z + (c.z - hq.z) };
+          const dx = ref.x - hq.x, dz = ref.z - hq.z, L = Math.hypot(dx, dz) || 1;
+          tx = hq.x + (dx / L) * wait; tz = hq.z + (dz / L) * wait;
+        }
+      }
+      if (!cv) { cv = { x: tx, z: tz, h: c.heading || 0, dust: 0 }; this.courierViews.set(c.id, cv); }
+      const ox = cv.x, oz = cv.z;
+      const kk = Math.min(1, dt * 5);
+      cv.x += (tx - cv.x) * kk; cv.z += (tz - cv.z) * kk;
+      const sp = Math.hypot(cv.x - ox, cv.z - oz) / Math.max(dt, 1e-3);
+      const moving = sp > 2;
+      if (moving) cv.h = Math.atan2(cv.x - ox, -(cv.z - oz));
+      cv.moving = moving;
+      cv.side = c.side;
       const own = c.side === side;
       if (!own && !visibleFromHQ(st, side, c.x, c.z, spy)) continue;
       if (own && !visibleFromHQ(st, side, c.x, c.z, true) && !this.showOwnCouriers) continue;
@@ -1140,26 +1169,59 @@ export class Diorama {
       const key = c.side;
       if (this.courierColored[i] !== key) {
         const col = new THREE.Color();
-        P.coat.setColorAt(i, col.set(nat.coat)); P.trousers.setColorAt(i, col.set(nat.trousers)); P.saddle.setColorAt(i, col.set(nat.facing));
-        P.hat.setColorAt(i, col.set('#1b1b1f')); P.plume.setColorAt(i, col.set('#f2f2f2')); P.horse.setColorAt(i, col.set('#3d2a1c')); P.steel.setColorAt(i, col.set('#d8d8de'));
+        P.coat.setColorAt(i, col.set(nat.coat)); P.trousers.setColorAt(i, col.set(nat.trousers)); P.saddle.setColorAt(i, col.set('#d6a72c'));
+        P.hat.setColorAt(i, col.set('#1b1b1f')); P.plume.setColorAt(i, col.set('#f2f2f2')); P.horse.setColorAt(i, col.set('#f1ece0')); P.steel.setColorAt(i, col.set('#d8d8de'));
         for (const m of Object.values(P)) if (m.instanceColor) m.instanceColor.needsUpdate = true;
         this.courierColored[i] = key;
       }
+      const y0 = this.scn.naval ? 0.5 : this.H(cv.x, cv.z);
+      cv.y = y0;
       if (this.scn.naval) {
-        eul.set(0, -(c.heading || 0), 0, 'YXZ');
-        q.setFromEuler(eul); v3.set(c.x, 0.5, c.z); s3.set(FIG * 0.9, FIG * 0.5, FIG * 0.9);
+        eul.set(0, -cv.h, 0, 'YXZ');
+        q.setFromEuler(eul); v3.set(cv.x, 0.5 + Math.sin(this.time * 3 + k) * 0.8, cv.z); s3.set(FIG * 0.9, FIG * 0.5, FIG * 0.9);
       } else {
-        const bob = c.waiting ? 0 : Math.abs(Math.sin(this.time * 14 + k)) * 2;
-        eul.set(0, -(c.heading || 0), 0, 'YXZ');
-        q.setFromEuler(eul); v3.set(c.x, this.H(c.x, c.z) + bob, c.z); s3.setScalar(FIG);
+        const ph = this.time * 13 + k * 1.7;
+        const bob = moving ? Math.abs(Math.sin(ph)) * 3 : 0;
+        const rock = moving ? Math.sin(ph) * 0.14 : Math.sin(this.time * 2 + k) * 0.03;
+        eul.set(rock, -cv.h, 0, 'YXZ');
+        q.setFromEuler(eul); v3.set(cv.x, y0 + bob, cv.z); s3.setScalar(FIG * 1.2);
+        // poussière soulevée au galop
+        cv.dust -= dt;
+        if (moving && cv.dust <= 0 && this.puffs.length < 500) {
+          cv.dust = 0.12;
+          const bx = cv.x - Math.sin(cv.h) * 12, bz = cv.z + Math.cos(cv.h) * 12;
+          this.puffs.push({ x: bx + (Math.random() - 0.5) * 6, z: bz + (Math.random() - 0.5) * 6, y: this.H(bx, bz) + 2, r0: 3, life: 0, max: 1.1, vx: 0, vz: 0 });
+        }
       }
       mat4.compose(v3, q, s3);
       for (const m of Object.values(P)) m.setMatrixAt(i, mat4);
       k++;
     }
+    for (const id of this.courierViews.keys()) if (!seen.has(id)) this.courierViews.delete(id);
     for (let j = k; j < (this.lastCourierCount || this.courierCap); j++) for (const m of Object.values(P)) m.setMatrixAt(this.courierStart + j, zero);
     this.lastCourierCount = k;
     for (const m of Object.values(P)) m.instanceMatrix.needsUpdate = true;
+  }
+
+  courierPos(id) {
+    const cv = this.courierViews && this.courierViews.get(id);
+    return cv ? { x: cv.x, y: cv.y ?? this.H(cv.x, cv.z), z: cv.z } : null;
+  }
+
+  // suivre un point à la longue-vue, en douceur
+  track(p, dt) {
+    const cp = this.camera.position;
+    const dx = p.x - cp.x, dz = p.z - cp.z, d = Math.hypot(dx, dz) || 1;
+    const yaw = Math.atan2(-dx, -dz);
+    const pitch = Math.atan2((p.y ?? this.H(p.x, p.z)) + 8 - cp.y, d);
+    let dy = yaw - this.yaw;
+    while (dy > Math.PI) dy -= 2 * Math.PI;
+    while (dy < -Math.PI) dy += 2 * Math.PI;
+    const k = Math.min(1, dt * 4);
+    this.yaw += dy * k;
+    this.pitch += (pitch - this.pitch) * k;
+    const fov = Math.max(5, Math.min(45, (2 * Math.atan(90 / d) * 180) / Math.PI));
+    this.fovTarget = fov;
   }
 
   updateSmoke(st, dt, fx) {
