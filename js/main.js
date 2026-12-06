@@ -758,6 +758,7 @@ function buildLabels() {
   const box = $('#labels');
   box.innerHTML = '';
   G.labelEls = [];
+  G.unitTags = new Map();
   for (const l of G.scn.landmarks) {
     const el = document.createElement('div');
     el.className = 'lbl' + (l.vp ? ' vp' : '');
@@ -791,19 +792,41 @@ function updateLabels() {
     el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%) scale(${sc})`;
     el.style.zIndex = String(10000 - Math.round(p.d / 10));
   }
-  // étiquette de la troupe survolée
-  const tag = G.unitTag;
-  if (G.hoverUnit) {
-    const sp = G.dio.unitScreenPositions().find((p) => p.id === G.hoverUnit);
-    if (sp) {
-      const u = unitById(G.st, G.hoverUnit);
-      const own = u.side === G.side;
-      tag.hidden = false;
-      tag.className = 'utag' + (own ? '' : ' enemy');
-      tag.textContent = own ? u.name : `${NATIONS[u.nation].name} · ${TYPES[u.type].label.toLowerCase()}`;
-      tag.style.transform = `translate(${sp.x}px, ${sp.y - 6}px) translate(-50%, -100%)`;
-    } else tag.hidden = true;
-  } else tag.hidden = true;
+  // fanions portant le nom des troupes visibles (amies et ennemies)
+  const tags = G.unitTags || (G.unitTags = new Map());
+  const shown = new Set();
+  const placed = [];
+  const R = Math.min(innerWidth, innerHeight) * 0.44;
+  const list = G.dio.unitScreenPositions().sort((a, b) => a.d - b.d);
+  for (const sp of list) {
+    const u = unitById(G.st, sp.id);
+    if (!u || u.status === 'destroyed' || u.status === 'captured') continue;
+    if (sp.x < 0 || sp.x > innerWidth || sp.y < 50 || sp.y > innerHeight - 40) continue;
+    if (spy > 0.5 && Math.hypot(sp.x - innerWidth / 2, sp.y - innerHeight / 2) > R - 10) continue;
+    let el = tags.get(u.id);
+    if (!el) {
+      el = document.createElement('div');
+      el.onclick = (e) => { e.stopPropagation(); clickUnit(u.id, e.clientX, e.clientY); };
+      $('#labels').appendChild(el);
+      tags.set(u.id, el);
+    }
+    const own = u.side === G.side;
+    const text = u.name + (u.status === 'routed' ? ' — en déroute !' : '');
+    if (el.textContent !== text) el.textContent = text;
+    el.className = 'utag' + (own ? '' : ' enemy') + (u.status === 'routed' ? ' routed' : '') + (G.form.unitId === u.id ? ' sel' : '');
+    const sc = Math.max(0.7, Math.min(1.1, (spy > 0.5 ? 3000 : 1000) / sp.d));
+    const w = (el.offsetWidth || text.length * 7) * sc, h = 18 * sc;
+    const y = sp.y - 8;
+    const r = [sp.x - w / 2, y - h, sp.x + w / 2, y];
+    if (placed.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1])) continue;
+    placed.push(r);
+    el.style.display = '';
+    el.style.transform = `translate(${sp.x}px, ${y}px) translate(-50%, -100%) scale(${sc})`;
+    el.style.zIndex = String(20000 - Math.round(sp.d / 10));
+    shown.add(u.id);
+  }
+  for (const [id, el] of tags) if (!shown.has(id)) el.style.display = 'none';
+  G.unitTag.hidden = true;
 }
 
 /* ------------------------------ vue ------------------------------ */

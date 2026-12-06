@@ -451,7 +451,7 @@ export class Diorama {
       }
       pts.push(r.pts[r.pts.length - 1]);
       const verts = [], idx = [];
-      const w = r.width * 0.75;
+      const w = r.width * 1.0;
       for (let i = 0; i < pts.length; i++) {
         const p = pts[i], q = pts[Math.min(i + 1, pts.length - 1)], o = pts[Math.max(i - 1, 0)];
         let dx = q[0] - o[0], dz = q[1] - o[1];
@@ -1260,7 +1260,7 @@ export class Diorama {
     const out = [];
     for (const v of this.unitViews) {
       if (!v.shown) continue;
-      const p = this.project(v.x, this.H(v.x, v.z) + FIG * 1.4, v.z);
+      const p = this.project(v.x, this.H(v.x, v.z) + FIG * 2.05, v.z);
       if (p) out.push({ id: v.id, x: p.x, y: p.y, d: this.camera.position.distanceTo(new THREE.Vector3(v.x, 0, v.z)) });
     }
     return out;
