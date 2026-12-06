@@ -1,0 +1,759 @@
+// Les Abeilles — contrôleur de l'application.
+import { SCENARIOS, scenarioById, NATIONS } from './scenarios.js';
+import {
+  createGame, step, DT, endTurnIfDone, issueOrder, cancelQueued, couriersFree, fmtTime, weatherAt, daylight,
+  TYPES, ACTIONS, actionsFor, actionNeedsTarget, unitById, moraleWord, scnOf, hqPos, stepTurn, resign, score, armyState,
+} from './sim.js';
+import { aiOrders } from './ai.js';
+import { composeOrderText, letterHeader, signature } from './orders.js';
+import { landmarksById } from './terrain.js';
+import { drawMap, mapHit } from './mapview.js';
+import { le, de } from './fr.js';
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const SAVE_KEY = 'abeilles.save.v1';
+
+const G = {
+  st: null, scn: null, dio: null, phase: 'menu', side: 'A', speed: 1, acc: 0, fx: [],
+  planners: [], form: { unitId: null, action: null, target: null }, seen: { A: 0, B: 0 }, cameraBySide: {},
+  pick: { scn: SCENARIOS[0].id, side: 'A', mode: 'ai' },
+};
+
+/* ------------------------------ écrans ------------------------------ */
+function show(id) {
+  $$('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
+  G.screen = id;
+}
+
+function toast(msg) {
+  const d = document.createElement('div');
+  d.className = 'toast';
+  d.textContent = msg;
+  const box = $('#toast');
+  while (box.children.length >= 3) box.firstChild.remove();
+  box.appendChild(d);
+  setTimeout(() => d.remove(), 4300);
+}
+
+function banner(msg, ms = 2600) {
+  const b = $('#phaseBanner');
+  b.textContent = msg;
+  b.classList.add('show');
+  clearTimeout(banner.t);
+  banner.t = setTimeout(() => b.classList.remove('show'), ms);
+}
+
+/* ------------------------------ menu ------------------------------ */
+function initMenu() {
+  $('#btnNew').onclick = () => { buildSelect(); show('select'); };
+  $('#btnHelp').onclick = () => { G.helpBack = 'menu'; show('help'); };
+  $$('[data-back]').forEach((b) => (b.onclick = () => show(G.helpBack === 'game' && b.closest('#help') ? 'game' : 'menu')));
+  $('#btnContinue').hidden = !localStorage.getItem(SAVE_KEY);
+  $('#btnContinue').onclick = () => loadSaved();
+  $('#btnStart').onclick = () => startGame(G.pick.scn, G.pick.side, G.pick.mode);
+  $$('#modeChoice button').forEach((b) => (b.onclick = () => {
+    G.pick.mode = b.dataset.mode;
+    $$('#modeChoice button').forEach((x) => x.classList.toggle('on', x === b));
+    buildSides();
+  }));
+}
+
+function buildSelect() {
+  const box = $('#battleCards');
+  box.innerHTML = '';
+  for (const s of SCENARIOS) {
+    const b = document.createElement('button');
+    b.className = 'card' + (s.id === G.pick.scn ? ' on' : '');
+    const w0 = s.weather[0];
+    b.innerHTML = `<h4>${s.name}</h4><div class="d">${s.date} — ${s.subtitle}</div>
+      <div class="vs">${s.sides.A.name} <i>contre</i> ${s.sides.B.name}</div>
+      <p>${s.blurb}</p><div class="wx">☁ ${w0.label} · de ${fmtTime(s.start)} à ${fmtTime(s.end)}</div>`;
+    b.onclick = () => { G.pick.scn = s.id; buildSelect(); };
+    box.appendChild(b);
+  }
+  buildSides();
+}
+
+function buildSides() {
+  const s = scenarioById(G.pick.scn);
+  const box = $('#sideChoice');
+  box.innerHTML = '';
+  if (G.pick.mode === 'hotseat') {
+    box.innerHTML = `<button class="on" disabled>${s.sides.A.leader} <i>et</i> ${s.sides.B.leader}</button>`;
+    return;
+  }
+  for (const side of ['A', 'B']) {
+    const b = document.createElement('button');
+    b.className = side === G.pick.side ? 'on' : '';
+    b.innerHTML = `${s.sides[side].leader}<br><small>${s.sides[side].name}</small>`;
+    b.onclick = () => { G.pick.side = side; buildSides(); };
+    box.appendChild(b);
+  }
+}
+
+/* ------------------------------ partie ------------------------------ */
+async function ensureDiorama() {
+  if (G.dio) return G.dio;
+  const { Diorama } = await import('./render.js');
+  G.dio = new Diorama($('#view'));
+  initViewControls();
+  window.addEventListener('resize', () => { G.dio.resize(); sizeWeather(); });
+  requestAnimationFrame(loop);
+  return G.dio;
+}
+
+async function startGame(scnId, side, mode) {
+  const humans = mode === 'hotseat' ? ['A', 'B'] : [side];
+  const st = createGame(scnId, { mode, humans });
+  await enterGame(st);
+  beginTurn();
+}
+
+async function enterGame(st) {
+  $('#loading').hidden = false;
+  await new Promise((r) => setTimeout(r, 30));
+  G.st = st;
+  G.scn = scnOf(st);
+  G.seen = { A: 0, B: 0 };
+  G.cameraBySide = {};
+  show('game');
+  const dio = await ensureDiorama();
+  dio.resize();
+  st.viewSide = st.humans[0];
+  dio.load(G.scn, st);
+  buildLabels();
+  $('#loading').hidden = true;
+  $('#hudBattle').textContent = G.scn.name;
+  $('#hudDate').textContent = G.scn.date;
+  sizeWeather();
+}
+
+function save() {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(G.st)); $('#btnContinue').hidden = false; } catch (e) { /* plein */ }
+}
+
+async function loadSaved() {
+  try {
+    const st = JSON.parse(localStorage.getItem(SAVE_KEY));
+    if (!st || !scenarioById(st.scnId)) throw new Error('save');
+    await enterGame(st);
+    if (st.result) return showEnd();
+    beginTurn();
+  } catch (e) {
+    localStorage.removeItem(SAVE_KEY);
+    toast('La sauvegarde est illisible.');
+  }
+}
+
+function beginTurn() {
+  G.planners = [...G.st.humans];
+  nextPlanner();
+}
+
+function nextPlanner() {
+  closePanels();
+  if (!G.planners.length) {
+    for (const s of ['A', 'B']) if (!G.st.humans.includes(s)) aiOrders(G.st, s);
+    return startPlayback();
+  }
+  const side = G.planners.shift();
+  if (G.st.humans.length > 1) {
+    G.phase = 'handoff';
+    const sd = G.scn.sides[side];
+    $('#handoffTitle').textContent = `${sd.leader}, à vous`;
+    $('#handoffText').innerHTML = `${G.scn.name}, ${fmtTime(G.st.time)}.<br>Que l'autre joueur détourne les yeux : ${sd.leaderTitle} rédige ses ordres pour la demi-heure qui vient.`;
+    show('handoff');
+    $('#btnHandoff').onclick = () => { show('game'); enterOrders(side); };
+  } else enterOrders(side);
+}
+
+function enterOrders(side) {
+  G.phase = 'orders';
+  G.side = side;
+  G.st.viewSide = side;
+  const dio = G.dio;
+  dio.placeCamera(G.st, side);
+  const cam = G.cameraBySide[side];
+  if (cam) { dio.yaw = cam.yaw; dio.pitch = cam.pitch; dio.setFov(cam.fov); }
+  else {
+    const other = side === 'A' ? 'B' : 'A';
+    const L = landmarksById(G.scn);
+    const tgt = L[G.scn.landmarks.filter((l) => l.vp).sort((a, b) => b.vp - a.vp)[0].id];
+    dio.lookAtPoint(G.st, tgt || hqPos(G.st, other));
+    dio.setFov(50);
+  }
+  dio.showOwnCouriers = true;
+  $('#tGo').hidden = false;
+  $('#tGo').disabled = false;
+  $('#playCtl').hidden = true;
+  $('#tDesk').disabled = false;
+  const sd = G.scn.sides[side];
+  banner(`${fmtTime(G.st.time)} — ${sd.leaderTitle[0].toUpperCase() + sd.leaderTitle.slice(1)} rédige ses ordres`);
+  updateHud();
+  updateJournalBadge();
+  G.form = { unitId: null, action: null, target: null };
+}
+
+function endOrders() {
+  if (G.phase !== 'orders') return;
+  G.cameraBySide[G.side] = { yaw: G.dio.yaw, pitch: G.dio.pitch, fov: G.dio.fovTarget };
+  nextPlanner();
+}
+
+function startPlayback() {
+  closePanels();
+  const st = G.st;
+  if (st.humans.length > 1) {
+    // à deux joueurs : la demi-heure s'écoule en coulisses
+    G.phase = 'interlude';
+    $('#handoffTitle').textContent = `${fmtTime(st.time)} — ${fmtTime(st.turnEnd)}`;
+    $('#handoffText').innerHTML = 'Le canon gronde, les estafettes galopent…<br>La bataille fait rage pendant une demi-heure.';
+    show('handoff');
+    $('#btnHandoff').onclick = null;
+    $('#btnHandoff').hidden = true;
+    setTimeout(() => {
+      stepTurn(st);
+      $('#btnHandoff').hidden = false;
+      show('game');
+      finishTurn();
+    }, 1600);
+    return;
+  }
+  G.phase = 'playing';
+  G.acc = 0;
+  $('#tGo').hidden = true;
+  $('#playCtl').hidden = false;
+  setSpeed(G.speed);
+  banner(`Le temps s'écoule jusqu'à ${fmtTime(st.turnEnd)}`);
+}
+
+function finishTurn() {
+  const st = G.st;
+  endTurnIfDone(st);
+  save();
+  if (st.result) return showEnd();
+  beginTurn();
+}
+
+function setSpeed(s) {
+  G.speed = s;
+  $$('#playCtl [data-speed]').forEach((b) => b.classList.toggle('on', +b.dataset.speed === s));
+}
+
+function skipTurn() {
+  if (G.phase !== 'playing') return;
+  const st = G.st;
+  while (st.time < st.turnEnd - 1e-6 && !st.result) G.fx.push(...step(st));
+  G.fx = G.fx.slice(-60);
+  finishTurn();
+}
+
+function showEnd() {
+  const st = G.st, scn = G.scn, r = st.result;
+  G.phase = 'end';
+  localStorage.removeItem(SAVE_KEY);
+  $('#btnContinue').hidden = true;
+  const human = st.humans.length === 1 ? st.humans[0] : null;
+  const wName = r.winner ? scn.sides[r.winner].name : null;
+  let title;
+  if (!r.winner) title = 'Bataille indécise';
+  else if (human) title = r.winner === human ? r.grade : 'Défaite';
+  else title = `${r.grade} — ${scn.sides[r.winner].leader}`;
+  $('#endTitle').textContent = title;
+  const why = { broken: "L'armée vaincue s'est débandée.", time: 'La nuit tombe sur le champ de bataille.', resign: "Un parlementaire s'avance avec un drapeau blanc." }[r.why] || '';
+  $('#endText').innerHTML = `${scn.name}, ${scn.date}, ${fmtTime(r.t)}. ${why}${wName ? `<br>La journée appartient à : <b>${wName}</b>.` : ''}`;
+  const row = (lbl, a, b) => `<tr><td>${lbl}</td><td>${a}</td><td>${b}</td></tr>`;
+  const aA = armyState(st, 'A'), aB = armyState(st, 'B');
+  $('#endTable').innerHTML = `<tr><th></th><th>${scn.sides.A.leader}</th><th>${scn.sides.B.leader}</th></tr>` +
+    row('Objectifs tenus (points)', r.scores.A.vp, r.scores.B.vp) +
+    row('Pertes subies', Math.round(aA.lost).toLocaleString('fr-FR'), Math.round(aB.lost).toLocaleString('fr-FR')) +
+    row('Estafettes perdues', st.stats.A.couriersLost, st.stats.B.couriersLost) +
+    (scn.naval ? row('Vaisseaux pris', st.stats.A.captured, st.stats.B.captured) : '');
+  $('#btnEndMenu').onclick = () => show('menu');
+  $('#btnEndAgain').onclick = () => startGame(scn.id, st.humans[0], st.mode);
+  setTimeout(() => show('end'), 900);
+}
+
+/* ------------------------------ HUD ------------------------------ */
+function updateHud() {
+  const st = G.st, scn = G.scn;
+  if (!st) return;
+  $('#hudClock').textContent = fmtTime(st.time);
+  const turns = Math.ceil((scn.end - scn.start) / scn.turnMinutes);
+  $('#hudTurn').textContent = `Tour ${st.turn} / ${turns} · nuit à ${fmtTime(scn.end)}`;
+  const w = weatherAt(scn, st.time);
+  const dl = daylight(scn, st.time);
+  $('#hudWeather').textContent = w.label + (dl < 0.5 ? ' · la nuit tombe' : '');
+  const sd = scn.sides[G.side];
+  $('#hudSide').textContent = sd.leader;
+  const free = couriersFree(st, G.side), total = st.sides[G.side].couriers;
+  const box = $('#hudCouriers');
+  if (box.dataset.k !== free + '/' + total) {
+    box.dataset.k = free + '/' + total;
+    box.innerHTML = '<small>Estafettes&nbsp;</small>' + Array.from({ length: total }, (_, i) => `<svg class="${i < free ? '' : 'busy'}"><use href="#i-horse"/></svg>`).join('');
+  }
+  if (G.phase === 'playing') {
+    const t0 = st.turnEnd - scn.turnMinutes;
+    $('#progBar').style.width = `${Math.min(100, ((st.time - t0) / scn.turnMinutes) * 100)}%`;
+  }
+}
+
+function updateJournalBadge() {
+  const n = G.st.journal[G.side].length - (G.seen[G.side] || 0);
+  const b = $('#jBadge');
+  b.hidden = n <= 0;
+  b.textContent = n;
+}
+
+/* ------------------------------ panneaux ------------------------------ */
+function closePanels(except) {
+  for (const id of ['desk', 'mapPanel', 'journal', 'ingame']) if (id !== except) $('#' + id).hidden = true;
+  $('#tDesk').classList.toggle('on', except === 'desk');
+  $('#tMap').classList.toggle('on', except === 'mapPanel');
+  $('#tJournal').classList.toggle('on', except === 'journal');
+}
+
+function togglePanel(id) {
+  const el = $('#' + id);
+  if (!el.hidden) { closePanels(); return; }
+  if (id === 'mapPanel') G.mapPick = !$('#desk').hidden && G.phase === 'orders' && !!G.form.unitId;
+  closePanels(id);
+  el.hidden = false;
+  if (id === 'desk') renderDesk();
+  if (id === 'mapPanel') renderMap();
+  if (id === 'journal') renderJournal();
+}
+
+function initPanels() {
+  $('#tDesk').onclick = () => {
+    if (G.phase !== 'orders') { toast("On n'écrit pas pendant que le temps s'écoule : attendez la fin du tour."); return; }
+    togglePanel('desk');
+  };
+  $('#tMap').onclick = () => togglePanel('mapPanel');
+  $('#tJournal').onclick = () => togglePanel('journal');
+  $('#tSpy').onclick = () => toggleSpy();
+  $('#tGo').onclick = () => endOrders();
+  $('#tSkip').onclick = () => skipTurn();
+  $$('#playCtl [data-speed]').forEach((b) => (b.onclick = () => setSpeed(+b.dataset.speed)));
+  $('#tMenu').onclick = () => togglePanel('ingame');
+  $$('[data-close]').forEach((b) => (b.onclick = () => closePanels()));
+  $('#btnResume').onclick = () => closePanels();
+  $('#btnHelp2').onclick = () => { closePanels(); G.helpBack = 'game'; show('help'); };
+  $('#btnQuit').onclick = () => { save(); closePanels(); G.phase = 'menu'; show('menu'); };
+  $('#btnResign').onclick = () => {
+    if (!confirm("Demander l'armistice ? La bataille sera perdue.")) return;
+    resign(G.st, G.side); closePanels(); showEnd();
+  };
+  $('#targetSel').onchange = (e) => { G.form.target = e.target.value || null; renderLetter(); };
+  $('#btnSeal').onclick = sealOrder;
+  $('#btnPickMap').onclick = () => togglePanel('mapPanel');
+  const mc = $('#mapCanvas');
+  mc.addEventListener('pointerdown', (e) => {
+    if (!G.mapView) return;
+    const r = mc.getBoundingClientRect();
+    const id = mapHit(G.mapView, e.clientX - r.left, e.clientY - r.top);
+    if (!id) return;
+    if (G.mapPick && G.phase === 'orders') {
+      G.form.target = id;
+      closePanels('desk'); $('#desk').hidden = false; renderDesk();
+    } else {
+      const l = landmarksById(G.scn)[id];
+      G.dio.lookAtPoint(G.st, l);
+      G.dio.setFov(Math.min(G.dio.fovTarget, 14));
+      closePanels();
+      toast(`La longue-vue se tourne vers ${le(l.name)}.`);
+    }
+  });
+  window.addEventListener('keydown', (e) => {
+    if (G.screen !== 'game' || e.target.tagName === 'SELECT') return;
+    if (e.code === 'Space') { e.preventDefault(); toggleSpy(); }
+    else if (e.key === 'c' || e.key === 'C' || e.key === 'm') togglePanel('mapPanel');
+    else if (e.key === 'e' || e.key === 'E') $('#tDesk').click();
+    else if (e.key === 'j' || e.key === 'J') togglePanel('journal');
+    else if (e.key === 'Escape') closePanels();
+    else if (e.key === 'Enter' && G.phase === 'orders' && $('#desk').hidden) endOrders();
+    else if (e.key === 'ArrowLeft') G.dio.addLook(0.05 * G.dio.fov / 50, 0);
+    else if (e.key === 'ArrowRight') G.dio.addLook(-0.05 * G.dio.fov / 50, 0);
+    else if (e.key === 'ArrowUp') G.dio.addLook(0, 0.03 * G.dio.fov / 50);
+    else if (e.key === 'ArrowDown') G.dio.addLook(0, -0.03 * G.dio.fov / 50);
+    else if (e.key === '+' || e.key === '=') G.dio.setFov(G.dio.fovTarget / 1.3);
+    else if (e.key === '-') G.dio.setFov(G.dio.fovTarget * 1.3);
+  });
+}
+
+function toggleSpy() {
+  const d = G.dio;
+  if (d.fovTarget < 30) d.setFov(50); else d.setFov(11);
+}
+
+/* ---- écritoire ---- */
+function renderDesk() {
+  const st = G.st, side = G.side, scn = G.scn;
+  const K = st.knowledge[side].own;
+  const list = $('#unitList');
+  list.innerHTML = '';
+  const units = st.units.filter((u) => u.side === side && u.status !== 'reserve');
+  const L = landmarksById(scn);
+  for (const u of units) {
+    const r = K[u.id] || {};
+    const b = document.createElement('button');
+    const gone = r.status === 'destroyed' || r.status === 'captured';
+    b.className = 'uitem' + (G.form.unitId === u.id ? ' on' : '') + (gone ? ' gone' : '');
+    const near = r.x !== undefined ? nearestName(r.x, r.z) : '?';
+    const inFlight = st.couriers.filter((c) => c.side === side && c.unitId === u.id && c.phase === 'out').length;
+    const queued = st.sides[side].queue.filter((o) => o.unitId === u.id).length;
+    const how = r.how === 'seen' ? 'vue à la longue-vue' : r.how === 'initial' ? 'position initiale' : 'rapport';
+    b.innerHTML = `<span class="ty ${u.type}"></span><b>${u.name}</b><br>
+      <span class="meta">Gén. ${u.gen.name} · fermeté ${stars(u.gen.moral, 0.6, 1.45)} · initiative ${stars(u.gen.autonomy, 0, 1)}</span><br>
+      <span class="meta">${how} de ${fmtTime(r.t ?? st.time)} : ${r.men ? '~' + r.men.toLocaleString('fr-FR') + ' h, ' : ''}${moraleWord(r.morale ?? 80, r.status)}, près ${de(near)}${r.task ? ' — ' + r.task : ''}</span>
+      ${inFlight ? `<br><span class="st">✉ estafette en route</span>` : ''}${queued ? `<br><span class="st">⌛ ordre en attente d'un cavalier</span>` : ''}`;
+    b.onclick = () => { selectRecipient(u.id); };
+    if (gone) b.disabled = true;
+    list.appendChild(b);
+  }
+  // cibles
+  const sel = $('#targetSel');
+  sel.innerHTML = '<option value="">— choisir —</option>' + [...scn.landmarks].sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+    .map((l) => `<option value="${l.id}">${l.vp ? '★ ' : ''}${l.name}</option>`).join('');
+  renderLetter();
+  renderDispatches();
+  $('#deskCouriers').textContent = `${couriersFree(st, side)} estafette(s) disponible(s) sur ${st.sides[side].couriers}`;
+  $('#letterHead').textContent = letterHeader(st, side);
+  $('#letterSig').textContent = signature(st, side);
+}
+
+function stars(v, lo, hi) {
+  const n = Math.max(1, Math.min(5, Math.round(((v - lo) / (hi - lo)) * 4) + 1));
+  return '★'.repeat(n) + '☆'.repeat(5 - n);
+}
+
+function nearestName(x, z) {
+  let best = null, bd = Infinity;
+  for (const l of G.scn.landmarks) { const d = Math.hypot(l.x - x, l.z - z); if (d < bd) { bd = d; best = l; } }
+  return best ? best.name : '?';
+}
+
+function selectRecipient(id) {
+  const u = unitById(G.st, id);
+  G.form.unitId = id;
+  const acts = actionsFor(u.type);
+  if (!acts.includes(G.form.action)) G.form.action = acts[0];
+  if (!$('#desk').hidden) renderDesk();
+}
+
+function renderLetter() {
+  const st = G.st, f = G.form;
+  const u = f.unitId ? unitById(st, f.unitId) : null;
+  const box = $('#actionBtns');
+  box.innerHTML = '';
+  $('#targetSel').value = f.target || '';
+  if (!u) {
+    $('#letterTo').innerHTML = 'Choisissez le destinataire dans la liste.';
+    $('#letterText').textContent = '';
+    $('#btnSeal').disabled = true;
+    highlightTarget(null);
+    return;
+  }
+  $('#letterTo').innerHTML = `À <b>${u.gen.name}</b>, commandant « ${u.name} » <span class="muted">(${TYPES[u.type].label.toLowerCase()})</span>`;
+  for (const a of actionsFor(u.type)) {
+    const b = document.createElement('button');
+    b.textContent = a === 'attack' && u.type === 'cav' ? 'Charger' : ACTIONS[a].label;
+    b.className = f.action === a ? 'on' : '';
+    b.onclick = () => { f.action = a; renderLetter(); };
+    box.appendChild(b);
+  }
+  const need = actionNeedsTarget(f.action);
+  $('.targets').style.visibility = need ? 'visible' : 'hidden';
+  const ok = f.action && (!need || f.target);
+  if (ok) {
+    $('#letterText').textContent = composeOrderText(st, G.side, { unitId: u.id, action: f.action, target: need ? f.target : null });
+  } else $('#letterText').textContent = need ? '… (désignez un point de repère)' : '';
+  $('#btnSeal').disabled = !ok;
+  highlightTarget(need ? f.target : null);
+}
+
+function renderDispatches() {
+  const st = G.st, side = G.side;
+  const box = $('#dispatches');
+  const rows = [];
+  for (const o of st.sides[side].queue) {
+    const u = unitById(st, o.unitId);
+    rows.push(`<div class="d"><span class="s">en attente d'un cavalier</span><span>${u.name} — ${ACTIONS[o.action].label.toLowerCase()}</span><button data-cancel="${o.id}">annuler</button></div>`);
+  }
+  for (const s of [...st.sides[side].sent].reverse().slice(0, 12)) {
+    const u = unitById(st, s.unitId);
+    const label = { out: `partie à ${fmtTime(s.sentT)}, en route`, delivered: `partie à ${fmtTime(s.sentT)}, sans nouvelles`, back: `partie à ${fmtTime(s.sentT)}, revenue`, lost: `partie à ${fmtTime(s.sentT)}, sans nouvelles` }[s.state];
+    rows.push(`<div class="d"><span class="s">${label}</span><span>${u ? u.name : '?'}</span></div>`);
+  }
+  box.innerHTML = rows.length ? rows.join('') : '<span class="muted">Aucune dépêche expédiée pour l\'instant.</span>';
+  box.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = () => { cancelQueued(st, side, b.dataset.cancel); renderDesk(); updateHud(); }));
+}
+
+function sealOrder() {
+  const st = G.st, f = G.form;
+  const u = unitById(st, f.unitId);
+  if (!u) return;
+  const need = actionNeedsTarget(f.action);
+  const order = { unitId: u.id, action: f.action, target: need ? f.target : null };
+  order.text = composeOrderText(st, G.side, order);
+  const free = couriersFree(st, G.side);
+  issueOrder(st, G.side, order);
+  toast(free > 0 ? `Une estafette part au galop vers ${u.name}.` : `Tous les cavaliers sont en course : la dépêche attendra le prochain retour.`);
+  G.form = { unitId: null, action: null, target: null };
+  renderDesk();
+  updateHud();
+}
+
+function highlightTarget(id) {
+  for (const el of G.labelEls || []) el.el.classList.toggle('target', el.id === id);
+}
+
+/* ---- carte ---- */
+function renderMap() {
+  if ($('#mapPanel').hidden) return;
+  G.mapView = drawMap($('#mapCanvas'), G.scn, G.st, G.side, { yaw: G.dio.yaw, fov: G.dio.fov, target: G.form.target, selected: G.form.unitId });
+}
+
+/* ---- journal ---- */
+function renderJournal() {
+  const st = G.st;
+  const J = st.journal[G.side];
+  const box = $('#journalList');
+  box.innerHTML = '';
+  let lastTurn = null;
+  for (let i = J.length - 1; i >= 0; i--) {
+    const e = J[i];
+    const p = document.createElement('p');
+    p.className = e.kind;
+    p.textContent = e.text;
+    if (i >= (G.seen[G.side] || 0)) p.style.fontWeight = 'bold';
+    box.appendChild(p);
+  }
+  G.seen[G.side] = J.length;
+  updateJournalBadge();
+}
+
+/* ------------------------------ libellés ------------------------------ */
+function buildLabels() {
+  const box = $('#labels');
+  box.innerHTML = '';
+  G.labelEls = [];
+  for (const l of G.scn.landmarks) {
+    const el = document.createElement('div');
+    el.className = 'lbl' + (l.vp ? ' vp' : '');
+    el.textContent = l.name;
+    el.onclick = (e) => {
+      e.stopPropagation();
+      if (G.phase === 'orders' && !$('#desk').hidden) { G.form.target = l.id; renderLetter(); }
+      else if (G.phase === 'orders' && G.form.unitId) { G.form.target = l.id; togglePanel('desk'); }
+      else { G.dio.lookAtPoint(G.st, l); toast(l.name + (l.vp ? ` — objectif (${l.vp} pts)` : '')); }
+    };
+    box.appendChild(el);
+    G.labelEls.push({ id: l.id, el });
+  }
+  G.unitTag = document.createElement('div');
+  G.unitTag.className = 'utag';
+  G.unitTag.hidden = true;
+  box.appendChild(G.unitTag);
+}
+
+function updateLabels() {
+  const pos = G.dio.labelPositions();
+  const spy = G.dio.spyglassAmount();
+  const map = new Map(pos.map((p) => [p.id, p]));
+  for (const { id, el } of G.labelEls) {
+    const p = map.get(id);
+    const R = Math.min(innerWidth, innerHeight) * 0.44;
+    const outsideGlass = spy > 0.5 && p && Math.hypot(p.x - innerWidth / 2, p.y - innerHeight / 2) > R - 20;
+    if (!p || !p.visible || outsideGlass || p.x < -100 || p.x > innerWidth + 100 || p.y < 40 || p.y > innerHeight) { el.style.display = 'none'; continue; }
+    el.style.display = '';
+    const sc = Math.max(0.6, Math.min(1.15, (spy > 0.5 ? 2400 : 900) / p.d));
+    el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%) scale(${sc})`;
+    el.style.zIndex = String(10000 - Math.round(p.d / 10));
+  }
+  // étiquette de la troupe survolée
+  const tag = G.unitTag;
+  if (G.hoverUnit) {
+    const sp = G.dio.unitScreenPositions().find((p) => p.id === G.hoverUnit);
+    if (sp) {
+      const u = unitById(G.st, G.hoverUnit);
+      const own = u.side === G.side;
+      tag.hidden = false;
+      tag.className = 'utag' + (own ? '' : ' enemy');
+      tag.textContent = own ? u.name : `${NATIONS[u.nation].name} · ${TYPES[u.type].label.toLowerCase()}`;
+      tag.style.transform = `translate(${sp.x}px, ${sp.y - 6}px) translate(-50%, -100%)`;
+    } else tag.hidden = true;
+  } else tag.hidden = true;
+}
+
+/* ------------------------------ vue ------------------------------ */
+function initViewControls() {
+  const cv = $('#view');
+  const ptrs = new Map();
+  let drag = null, pinch = null;
+  cv.addEventListener('pointerdown', (e) => {
+    cv.setPointerCapture(e.pointerId);
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptrs.size === 1) drag = { x: e.clientX, y: e.clientY, moved: 0 };
+    if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), fov: G.dio.fovTarget };
+      drag = null;
+    }
+  });
+  cv.addEventListener('pointermove', (e) => {
+    const p = ptrs.get(e.pointerId);
+    if (p) { p.x = e.clientX; p.y = e.clientY; }
+    if (pinch && ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      G.dio.setFov(pinch.fov * (pinch.d / Math.max(10, d)));
+      G.dio.fov = G.dio.fovTarget;
+      return;
+    }
+    if (drag && ptrs.size === 1) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      drag.moved += Math.abs(dx) + Math.abs(dy);
+      drag.x = e.clientX; drag.y = e.clientY;
+      const k = ((G.dio.fov * Math.PI) / 180) / cv.clientHeight;
+      G.dio.addLook(dx * k, dy * k);
+      return;
+    }
+    if (e.pointerType === 'mouse') {
+      const r = cv.getBoundingClientRect();
+      const id = G.dio.pick(e.clientX - r.left, e.clientY - r.top);
+      G.hoverUnit = id;
+      showTip(id, e.clientX, e.clientY);
+    }
+  });
+  const up = (e) => {
+    ptrs.delete(e.pointerId);
+    if (ptrs.size < 2) pinch = null;
+    if (drag && drag.moved < 6 && ptrs.size === 0) {
+      const r = cv.getBoundingClientRect();
+      const id = G.dio.pick(e.clientX - r.left, e.clientY - r.top);
+      if (id) clickUnit(id, e.clientX, e.clientY);
+      else { $('#tip').hidden = true; G.hoverUnit = null; }
+    }
+    if (ptrs.size === 0) drag = null;
+  };
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    G.dio.setFov(G.dio.fovTarget * Math.exp(e.deltaY * 0.0012));
+  }, { passive: false });
+}
+
+function showTip(id, x, y) {
+  const tip = $('#tip');
+  if (!id) { tip.hidden = true; return; }
+  const st = G.st;
+  const u = unitById(st, id);
+  const own = u.side === G.side;
+  tip.className = own ? '' : 'enemy';
+  if (own) {
+    const r = st.knowledge[G.side].own[u.id] || {};
+    tip.innerHTML = `<b>${u.name}</b><br>Gén. ${u.gen.name}<br><i>${u.status === 'routed' ? 'en déroute !' : u.formation === 'square' ? 'formée en carré' : u.moving ? 'en marche' : 'à l\'arrêt'}</i>${r.men ? `<br>Dernier rapport : ~${r.men.toLocaleString('fr-FR')} h` : ''}<br><small class="muted">toucher pour lui écrire</small>`;
+  } else {
+    const e = st.knowledge[G.side].enemy[u.id];
+    tip.innerHTML = `<b>Troupe ennemie</b><br>${NATIONS[u.nation].name} — ${TYPES[u.type].label.toLowerCase()}${e ? `<br>~${e.men.toLocaleString('fr-FR')} h (estimation)` : ''}${u.status === 'routed' ? '<br><i>elle fuit !</i>' : ''}`;
+  }
+  tip.hidden = false;
+  tip.style.left = Math.min(innerWidth - 310, x + 14) + 'px';
+  tip.style.top = Math.max(60, y - 20) + 'px';
+}
+
+function clickUnit(id, x, y) {
+  const u = unitById(G.st, id);
+  G.hoverUnit = id;
+  showTip(id, x, y);
+  if (u.side === G.side && G.phase === 'orders') {
+    selectRecipient(id);
+    if ($('#desk').hidden) togglePanel('desk');
+  }
+}
+
+/* ------------------------------ météo à l'écran ------------------------------ */
+const drops = [];
+function sizeWeather() {
+  const c = $('#weatherFx');
+  c.width = c.clientWidth; c.height = c.clientHeight;
+}
+function drawWeather(dt) {
+  const c = $('#weatherFx');
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, c.width, c.height);
+  if (!G.st) return;
+  const w = weatherAt(G.scn, G.st.time);
+  const kind = w.kind === 'rain' ? 'rain' : w.kind === 'overcast' && G.scn.id === 'austerlitz' ? 'snow' : null;
+  if (!kind) return;
+  const n = kind === 'rain' ? 220 : 120;
+  while (drops.length < n) drops.push({ x: Math.random() * c.width, y: Math.random() * c.height, v: 0.6 + Math.random() * 0.6 });
+  g.strokeStyle = kind === 'rain' ? 'rgba(200,210,220,.35)' : 'rgba(255,255,255,.8)';
+  g.fillStyle = 'rgba(255,255,255,.85)';
+  g.lineWidth = 1;
+  for (const d of drops) {
+    if (kind === 'rain') {
+      d.y += 900 * d.v * dt; d.x += 120 * dt;
+      g.beginPath(); g.moveTo(d.x, d.y); g.lineTo(d.x - 3, d.y - 14 * d.v); g.stroke();
+    } else {
+      d.y += 40 * d.v * dt; d.x += Math.sin(d.y * 0.02) * 20 * dt;
+      g.beginPath(); g.arc(d.x, d.y, 1.6 * d.v, 0, 7); g.fill();
+    }
+    if (d.y > c.height) { d.y = -10; d.x = Math.random() * c.width; }
+  }
+}
+
+/* ------------------------------ boucle ------------------------------ */
+let last = performance.now();
+let hudT = 0, mapT = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (G.screen !== 'game' || !G.st || !G.dio.scene) return;
+  const st = G.st;
+  if (G.phase === 'playing') {
+    G.acc += dt * G.speed;
+    let n = 0;
+    while (G.acc >= DT && n < 200) {
+      G.acc -= DT; n++;
+      const fx = step(st);
+      for (const e of fx) G.fx.push(e);
+      if (st.time >= st.turnEnd - 1e-6 || st.result) { G.acc = 0; break; }
+    }
+    if (st.time >= st.turnEnd - 1e-6 || st.result) finishTurn();
+  }
+  const fx = G.fx; G.fx = [];
+  G.dio.sync(st, G.side, dt, fx);
+  G.dio.render();
+  updateLabels();
+  const spy = G.dio.spyglassAmount();
+  $('#spy').style.opacity = spy;
+  $('#tent').style.opacity = 1 - spy;
+  $('#tSpy').classList.toggle('on', G.dio.fovTarget < 30);
+  drawWeather(dt);
+  // nouvelles importantes pendant que le temps s'écoule
+  if (G.phase === 'playing') {
+    const J = st.journal[G.side];
+    G.toasted = Math.max(G.toasted || 0, G.toastFrom || 0);
+    for (; G.toasted < J.length; G.toasted++) {
+      const e = J[G.toasted];
+      if (e.kind === 'report' || e.kind === 'alarm' || e.kind === 'intel' || e.kind === 'weather') toast(e.text.length > 160 ? e.text.slice(0, 157) + '…' : e.text);
+    }
+  } else if (G.st) G.toasted = st.journal[G.side].length;
+  hudT += dt; mapT += dt;
+  if (hudT > 0.25) { hudT = 0; updateHud(); updateJournalBadge(); if (!$('#journal').hidden && G.phase === 'playing') renderJournal(); }
+  if (mapT > 0.5 && !$('#mapPanel').hidden) { mapT = 0; renderMap(); }
+}
+
+/* ------------------------------ démarrage ------------------------------ */
+initMenu();
+initPanels();
+show('menu');
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+window.__abeilles = G; // pour le débogage
