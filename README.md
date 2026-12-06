@@ -41,7 +41,8 @@ tente, vous observez la bataille **à la longue-vue** et vous commandez **par d�
 ## Commandes
 
 - Glisser : regarder autour · Molette / pincement : longue-vue · Espace : longue-vue
-- C : carte d'état-major · E : écritoire · J : journal · Entrée : laisser le temps s'écouler
+- O : ordre du jour (mission et objectifs) · C : carte (glisser, pincer, molette) · E : écritoire · J : journal · Entrée : laisser le temps s'écouler
+- Un tutoriel guide la première partie ; il se relance depuis le menu ☰ en jeu
 - Toucher une troupe amie : lui écrire · toucher un repère : le désigner comme objectif
 
 ## Lancer

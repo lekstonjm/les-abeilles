@@ -13,6 +13,7 @@ import { le, de } from './fr.js';
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const SAVE_KEY = 'abeilles.save.v1';
+const TUTO_KEY = 'abeilles.tuto.v1';
 
 const G = {
   st: null, scn: null, dio: null, phase: 'menu', side: 'A', speed: 1, acc: 0, fx: [],
@@ -50,7 +51,7 @@ function initMenu() {
   $('#btnHelp').onclick = () => { G.helpBack = 'menu'; show('help'); };
   $$('[data-back]').forEach((b) => (b.onclick = () => show(G.helpBack === 'game' && b.closest('#help') ? 'game' : 'menu')));
   $('#btnContinue').hidden = !localStorage.getItem(SAVE_KEY);
-  $('#btnContinue').onclick = () => loadSaved();
+  $('#btnContinue').onclick = () => { goLandscape(); loadSaved(); };
   $('#btnStart').onclick = () => startGame(G.pick.scn, G.pick.side, G.pick.mode);
   $$('#modeChoice button').forEach((b) => (b.onclick = () => {
     G.pick.mode = b.dataset.mode;
@@ -103,7 +104,21 @@ async function ensureDiorama() {
   return G.dio;
 }
 
+function goLandscape() {
+  if (!matchMedia('(pointer: coarse)').matches) return;
+  const el = document.documentElement;
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!req || document.fullscreenElement) return;
+  Promise.resolve(req.call(el)).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {});
+}
+
+function checkRotate() {
+  const portrait = innerHeight > innerWidth && innerWidth < 700;
+  $('#rotate').hidden = !(G.screen === 'game' && portrait && !G.rotateDismissed);
+}
+
 async function startGame(scnId, side, mode) {
+  goLandscape();
   const humans = mode === 'hotseat' ? ['A', 'B'] : [side];
   const st = createGame(scnId, { mode, humans });
   await enterGame(st);
@@ -117,7 +132,10 @@ async function enterGame(st) {
   G.scn = scnOf(st);
   G.seen = { A: 0, B: 0 };
   G.cameraBySide = {};
+  G.briefed = {};
+  if (G.mapCam) G.mapCam.init = false;
   show('game');
+  checkRotate();
   const dio = await ensureDiorama();
   dio.resize();
   st.viewSide = st.humans[0];
@@ -193,6 +211,12 @@ function enterOrders(side) {
   updateHud();
   updateJournalBadge();
   G.form = { unitId: null, action: null, target: null };
+  G.briefed = G.briefed || {};
+  if (!G.briefed[side] && G.st.turn === 1) {
+    G.briefed[side] = true;
+    togglePanel('objPanel');
+    if (!localStorage.getItem(TUTO_KEY)) G.afterBrief = () => startTutorial();
+  }
 }
 
 function endOrders() {
@@ -308,10 +332,11 @@ function updateJournalBadge() {
 
 /* ------------------------------ panneaux ------------------------------ */
 function closePanels(except) {
-  for (const id of ['desk', 'mapPanel', 'journal', 'ingame']) if (id !== except) $('#' + id).hidden = true;
+  for (const id of ['desk', 'mapPanel', 'journal', 'ingame', 'objPanel']) if (id !== except) $('#' + id).hidden = true;
   $('#tDesk').classList.toggle('on', except === 'desk');
   $('#tMap').classList.toggle('on', except === 'mapPanel');
   $('#tJournal').classList.toggle('on', except === 'journal');
+  $('#tObj').classList.toggle('on', except === 'objPanel');
 }
 
 function togglePanel(id) {
@@ -321,8 +346,18 @@ function togglePanel(id) {
   closePanels(id);
   el.hidden = false;
   if (id === 'desk') renderDesk();
-  if (id === 'mapPanel') renderMap();
+  if (id === 'mapPanel') {
+    if (!G.mapCam.init) {
+      const mc = $('#mapCanvas');
+      const ratio = (mc.clientWidth / 5000) / (mc.clientHeight / 3600);
+      const h = hqPos(G.st, G.side);
+      G.mapCam = { zoom: Math.max(1, Math.min(1.7, ratio)), cx: (h.x + 2500) / 2, cz: 1800, init: true };
+      renderMap(); clampMap();
+    }
+    renderMap();
+  }
   if (id === 'journal') renderJournal();
+  if (id === 'objPanel') renderObjectives();
 }
 
 function initPanels() {
@@ -332,6 +367,11 @@ function initPanels() {
   };
   $('#tMap').onclick = () => togglePanel('mapPanel');
   $('#tJournal').onclick = () => togglePanel('journal');
+  $('#tObj').onclick = () => togglePanel('objPanel');
+  $('#btnObjOk').onclick = () => { closePanels(); if (G.afterBrief) { const f = G.afterBrief; G.afterBrief = null; f(); } };
+  $('#btnTuto').onclick = () => { closePanels(); startTutorial(); };
+  $('#rotateDismiss').onclick = () => { G.rotateDismissed = true; checkRotate(); };
+  window.addEventListener('resize', checkRotate);
   $('#tSpy').onclick = () => toggleSpy();
   $('#tGo').onclick = () => endOrders();
   $('#tSkip').onclick = () => skipTurn();
@@ -348,29 +388,14 @@ function initPanels() {
   $('#targetSel').onchange = (e) => { G.form.target = e.target.value || null; renderLetter(); };
   $('#btnSeal').onclick = sealOrder;
   $('#btnPickMap').onclick = () => togglePanel('mapPanel');
-  const mc = $('#mapCanvas');
-  mc.addEventListener('pointerdown', (e) => {
-    if (!G.mapView) return;
-    const r = mc.getBoundingClientRect();
-    const id = mapHit(G.mapView, e.clientX - r.left, e.clientY - r.top);
-    if (!id) return;
-    if (G.mapPick && G.phase === 'orders') {
-      G.form.target = id;
-      closePanels('desk'); $('#desk').hidden = false; renderDesk();
-    } else {
-      const l = landmarksById(G.scn)[id];
-      G.dio.lookAtPoint(G.st, l);
-      G.dio.setFov(Math.min(G.dio.fovTarget, 14));
-      closePanels();
-      toast(`La longue-vue se tourne vers ${le(l.name)}.`);
-    }
-  });
+  initMapControls();
   window.addEventListener('keydown', (e) => {
-    if (G.screen !== 'game' || e.target.tagName === 'SELECT') return;
+    if (G.screen !== 'game' || e.target.tagName === 'SELECT' || !$('#coach').hidden) return;
     if (e.code === 'Space') { e.preventDefault(); toggleSpy(); }
     else if (e.key === 'c' || e.key === 'C' || e.key === 'm') togglePanel('mapPanel');
     else if (e.key === 'e' || e.key === 'E') $('#tDesk').click();
     else if (e.key === 'j' || e.key === 'J') togglePanel('journal');
+    else if (e.key === 'o' || e.key === 'O') togglePanel('objPanel');
     else if (e.key === 'Escape') closePanels();
     else if (e.key === 'Enter' && G.phase === 'orders' && $('#desk').hidden) endOrders();
     else if (e.key === 'ArrowLeft') G.dio.addLook(0.05 * G.dio.fov / 50, 0);
@@ -510,9 +535,203 @@ function highlightTarget(id) {
 }
 
 /* ---- carte ---- */
+function clampMap() {
+  const m = G.mapCam;
+  m.zoom = Math.max(1, Math.min(6, m.zoom));
+  const v = G.mapView;
+  const halfW = v ? v.W / 2 / (v.k0 * m.zoom) : 0, halfH = v ? v.H / 2 / (v.k0 * m.zoom) : 0;
+  m.cx = Math.max(Math.min(halfW, 2500), Math.min(5000 - Math.min(halfW, 2500), m.cx));
+  m.cz = Math.max(Math.min(halfH, 1800), Math.min(3600 - Math.min(halfH, 1800), m.cz));
+}
+
+function zoomMapAt(f, sx, sy) {
+  const m = G.mapCam, v = G.mapView;
+  if (!v) return;
+  const [wx, wz] = v.toWorld(sx, sy);
+  const nz = Math.max(1, Math.min(6, m.zoom * f));
+  const k = v.k0 * nz;
+  m.cx = wx - (sx - v.W / 2) / k;
+  m.cz = wz - (sy - v.H / 2) / k;
+  m.zoom = nz;
+  clampMap();
+  renderMap();
+}
+
+function mapTap(sx, sy) {
+  const v = G.mapView;
+  const uid = mapHit(v, sx, sy, true);
+  if (uid && G.phase === 'orders' && !G.mapPick) {
+    selectRecipient(uid);
+    closePanels('desk'); $('#desk').hidden = false; renderDesk();
+    return;
+  }
+  const id = mapHit(v, sx, sy);
+  if (!id) return;
+  if (G.mapPick && G.phase === 'orders') {
+    G.form.target = id;
+    closePanels('desk'); $('#desk').hidden = false; renderDesk();
+  } else {
+    const l = landmarksById(G.scn)[id];
+    G.dio.lookAtPoint(G.st, l);
+    G.dio.setFov(Math.min(G.dio.fovTarget, 14));
+    closePanels();
+    toast(`La longue-vue se tourne vers ${le(l.name)}.`);
+  }
+}
+
+function initMapControls() {
+  const mc = $('#mapCanvas');
+  G.mapCam = { zoom: 1, cx: 2500, cz: 1800 };
+  const ptrs = new Map();
+  let drag = null, pinch = null;
+  const rel = (e) => { const r = mc.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  mc.addEventListener('pointerdown', (e) => {
+    mc.setPointerCapture(e.pointerId);
+    ptrs.set(e.pointerId, rel(e));
+    if (ptrs.size === 1) drag = { p: rel(e), moved: 0 };
+    if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) };
+      drag = null;
+    }
+  });
+  mc.addEventListener('pointermove', (e) => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.set(e.pointerId, rel(e));
+    if (pinch && ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      zoomMapAt(d / pinch.d, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+      pinch.d = d;
+      return;
+    }
+    if (drag) {
+      const p = rel(e);
+      const dx = p[0] - drag.p[0], dy = p[1] - drag.p[1];
+      drag.moved += Math.abs(dx) + Math.abs(dy);
+      drag.p = p;
+      if (drag.moved > 6 && G.mapView) {
+        const k = G.mapView.k;
+        G.mapCam.cx -= dx / k; G.mapCam.cz -= dy / k;
+        clampMap(); renderMap();
+      }
+    }
+  });
+  const up = (e) => {
+    if (!ptrs.has(e.pointerId)) return;
+    ptrs.delete(e.pointerId);
+    if (drag && drag.moved <= 6 && ptrs.size === 0) mapTap(...rel(e));
+    if (ptrs.size < 2) pinch = null;
+    if (ptrs.size === 0) drag = null;
+  };
+  mc.addEventListener('pointerup', up);
+  mc.addEventListener('pointercancel', up);
+  mc.addEventListener('wheel', (e) => { e.preventDefault(); zoomMapAt(Math.exp(-e.deltaY * 0.0015), ...rel(e)); }, { passive: false });
+  $('#mapZoomIn').onclick = () => zoomMapAt(1.5, mc.clientWidth / 2, mc.clientHeight / 2);
+  $('#mapZoomOut').onclick = () => zoomMapAt(1 / 1.5, mc.clientWidth / 2, mc.clientHeight / 2);
+  $('#mapHome').onclick = () => { G.mapCam = { zoom: 1, cx: 2500, cz: 1800 }; renderMap(); };
+  $('#mapHq').onclick = () => { const h = hqPos(G.st, G.side); G.mapCam = { zoom: 2.5, cx: h.x, cz: h.z }; clampMap(); renderMap(); };
+}
+
 function renderMap() {
   if ($('#mapPanel').hidden) return;
-  G.mapView = drawMap($('#mapCanvas'), G.scn, G.st, G.side, { yaw: G.dio.yaw, fov: G.dio.fov, target: G.form.target, selected: G.form.unitId });
+  G.mapView = drawMap($('#mapCanvas'), G.scn, G.st, G.side, { yaw: G.dio.yaw, fov: G.dio.fov, target: G.form.target, selected: G.form.unitId, ...G.mapCam });
+}
+
+/* ---- ordre du jour ---- */
+function renderObjectives() {
+  const st = G.st, scn = G.scn, side = G.side;
+  const sd = scn.sides[side], other = side === 'A' ? 'B' : 'A';
+  const b = scn.brief[side];
+  const L = landmarksById(scn);
+  $('#objSub').textContent = `${sd.leader} · ${sd.name}`;
+  $('#objTitle').textContent = b.title;
+  $('#objText').textContent = b.text;
+  $('#objTip').textContent = b.tip;
+  $('#objTip').hidden = st.turn > 2;
+  $('#objRules').textContent = `La bataille s'achève à la nuit, à ${fmtTime(scn.end)}. On compte alors les objectifs ★ tenus et les pertes infligées. Briser l'armée adverse — la moitié de ses forces perdue ou en déroute — donne une victoire immédiate.`;
+  const goals = [...b.goals, ...scn.landmarks.filter((l) => l.vp && !b.goals.includes(l.id)).map((l) => l.id)];
+  const list = $('#objList');
+  list.innerHTML = '';
+  goals.forEach((id, i) => {
+    const l = L[id];
+    const own = st.owners[id];
+    const row = document.createElement('div');
+    row.className = 'goal' + (i === 0 ? ' key' : '');
+    const who = own === side ? '<span class="who mine">tenu par nous</span>' : own === other ? '<span class="who theirs">tenu par l\'ennemi</span>' : '<span class="who">disputé</span>';
+    row.innerHTML = `<span class="pts">${l.vp ? '★ ' + l.vp : '—'}</span><span>${l.name}${i === 0 ? ' <i class="muted">(objectif principal)</i>' : ''}</span>${who}<button>voir</button>`;
+    row.querySelector('button').onclick = () => { closePanels(); G.dio.lookAtPoint(st, l); G.dio.setFov(12); };
+    list.appendChild(row);
+  });
+  const me = score(st, side), them = score(st, other);
+  $('#objScore').innerHTML = `Objectifs tenus : <b>${me.vp}</b> points contre <b>${them.vp}</b> à l'ennemi.`;
+  const reinf = st.units.filter((u) => u.side === side && u.status === 'reserve');
+  $('#objReinf').textContent = reinf.length ? 'Renforts attendus : ' + reinf.map((u) => `${u.name} vers ${fmtTime(u.arrive)}`).join(' ; ') + '.' : '';
+}
+
+/* ---- tutoriel ---- */
+const TUTO = [
+  { sel: null, title: 'Sous votre tente', text: "Vous ne quittez pas votre quartier général : vous voyez la bataille de vos propres yeux, et vous la commandez par dépêches. Ce petit guide montre l'essentiel en une minute." },
+  { sel: '#tObj', title: "L'ordre du jour", text: 'Votre mission et les objectifs ★ à tenir à la nuit. Revenez-y pour savoir qui tient quoi, et quels renforts sont attendus.' },
+  { sel: '#view', area: 'center', title: 'Regarder', text: "Faites glisser pour tourner la tête. Pincez l'écran (ou la molette) pour régler la longue-vue. Touchez une troupe amie pour lui écrire, un repère pour le désigner comme objectif." },
+  { sel: '#tSpy', title: 'La longue-vue', text: "À l'œil nu, on ne distingue que les troupes proches. La longue-vue porte loin… sauf dans le brouillard, la pluie, au crépuscule ou derrière la fumée de la poudre." },
+  { sel: '#tMap', title: "La carte d'état-major", text: "Vos troupes y figurent là où le dernier rapport les plaçait : elles ont peut-être bougé depuis ! L'ennemi apparaît là où on l'a aperçu. Glissez et pincez pour zoomer." },
+  { sel: '#tDesk', title: "L'écritoire", text: "Choisissez une troupe, une action (marcher, occuper, attaquer, tenir…) et un point de repère : ferme, pont, village. Puis cachetez la dépêche." },
+  { sel: '#hudCouriers', title: 'Les estafettes', text: "Chaque dépêche part avec un cavalier. Il met du temps, peut être intercepté si l'ennemi tient la route, et revient avec un rapport. Leur nombre est compté : choisissez bien vos ordres." },
+  { sel: '#tGo', title: "Laisser le temps s'écouler", text: "Quand vos dépêches sont parties, une demi-heure de bataille se déroule sous vos yeux. Les troupes sans ordre agissent selon l'initiative de leur général." },
+  { sel: '#tJournal', title: 'Le journal', text: 'Rapports des estafettes, nouvelles des combats, dépêches ennemies interceptées : tout y est consigné.' },
+  { sel: '#tDesk', title: 'À vous !', text: null },
+];
+
+function startTutorial() {
+  if (G.screen !== 'game') return;
+  closePanels();
+  G.tuto = 0;
+  $('#coach').hidden = false;
+  showCoach();
+}
+
+function endTutorial() {
+  $('#coach').hidden = true;
+  localStorage.setItem(TUTO_KEY, '1');
+}
+
+function showCoach() {
+  const step = TUTO[G.tuto];
+  if (!step) return endTutorial();
+  const hole = $('.coach-hole'), bub = $('.coach-bubble');
+  $('#coachStep').textContent = `${G.tuto + 1} / ${TUTO.length}`;
+  $('#coachTitle').textContent = step.title;
+  $('#coachText').textContent = step.text || `Premier conseil : ${G.scn.brief[G.side].tip}`;
+  $('#coachNext').textContent = G.tuto === TUTO.length - 1 ? 'Ouvrir l\'écritoire' : 'Suivant';
+  const W = innerWidth, H = innerHeight;
+  let r;
+  if (!step.sel) r = null;
+  else if (step.area === 'center') r = { left: W * 0.2, top: H * 0.25, width: W * 0.6, height: H * 0.45 };
+  else { const e = $(step.sel); r = e && e.offsetParent ? e.getBoundingClientRect() : null; }
+  const bw = bub.offsetWidth || 360, bh = bub.offsetHeight || 180;
+  if (!r) {
+    hole.style.cssText = `left:${W / 2}px;top:${H / 2}px;width:0;height:0`;
+    bub.style.left = (W - bw) / 2 + 'px'; bub.style.top = Math.max(10, (H - bh) / 2) + 'px';
+    return;
+  }
+  const pad = 6;
+  hole.style.cssText = `left:${r.left - pad}px;top:${r.top - pad}px;width:${r.width + 2 * pad}px;height:${r.height + 2 * pad}px`;
+  let x = r.left + r.width / 2 - bw / 2;
+  x = Math.max(10, Math.min(W - bw - 10, x));
+  let y = r.top > H / 2 ? r.top - bh - 18 : r.top + r.height + 18;
+  if (step.area === 'center') y = Math.max(10, r.top + r.height - bh / 2);
+  y = Math.max(8, Math.min(H - bh - 8, y));
+  bub.style.left = x + 'px'; bub.style.top = y + 'px';
+}
+
+function initCoach() {
+  $('#coachNext').onclick = () => {
+    if (G.tuto === TUTO.length - 1) { endTutorial(); if (G.phase === 'orders') togglePanel('desk'); return; }
+    G.tuto++; showCoach();
+  };
+  $('#coachSkip').onclick = endTutorial;
+  window.addEventListener('resize', () => { if (!$('#coach').hidden) showCoach(); });
 }
 
 /* ---- journal ---- */
@@ -752,6 +971,7 @@ function loop(now) {
 /* ------------------------------ démarrage ------------------------------ */
 initMenu();
 initPanels();
+initCoach();
 show('menu');
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});

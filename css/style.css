@@ -201,7 +201,10 @@ h3 { font-family: 'FellSC', serif; font-weight: normal; margin: 14px 0 6px; colo
 .panel-head h2 { margin: 0; font-size: 24px; }
 .panel-head .x { margin-left: auto; background: none; border: 1px solid #8a6a32; color: var(--ink); width: 34px; height: 34px; font-size: 18px; border-radius: 50%; }
 #mapPanel { width: min(1200px, calc(100% - 20px)); }
-#mapCanvas { flex: 1; width: 100%; min-height: 0; cursor: crosshair; touch-action: none; }
+#mapPanel .map-wrap { position: relative; flex: 1; min-height: 0; }
+#mapCanvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+.map-tools { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; }
+.map-tools button { width: 40px; height: 40px; font-size: 20px; line-height: 1; color: var(--paper); background: linear-gradient(#3b4a78, #1b2440); border: 2px solid var(--gold); border-radius: 50%; box-shadow: 0 3px 8px rgba(0,0,0,.4); }
 .legend { font-size: 13px; padding-top: 4px; }
 
 .desk-body { display: grid; grid-template-columns: minmax(240px, 34%) 1fr; gap: 16px; flex: 1; min-height: 0; }
@@ -259,7 +262,7 @@ table.score th { font-family: 'FellSC', serif; font-weight: normal; color: var(-
   .desk-body { grid-template-columns: 1fr; grid-template-rows: 34% 1fr; }
   .unit-list { border-right: none; border-bottom: 1px dashed #b8954a; }
   .tool span { display: none; }
-  .tool.go span { display: inline; font-size: 14px; }
+  .tool.go span.short { display: inline; font-size: 14px; }
   .hud-cart.left { display: none; }
   .panel { top: 70px; bottom: 64px; padding: 8px 10px; }
   .letter-text { font-size: 21px; }
@@ -275,3 +278,96 @@ table.score th { font-family: 'FellSC', serif; font-weight: normal; color: var(-
 }
 
 .btn-mini { background: #f7edd5; border: 1.5px solid #b8954a; padding: 4px 10px; font-size: 14px; color: var(--ink); border-radius: 3px; }
+
+.tool .short { display: none; }
+.small { font-size: 13px; }
+
+/* ordre du jour */
+.obj-body { display: grid; grid-template-columns: 1.3fr 1fr; gap: 22px; flex: 1; min-height: 0; overflow: auto; }
+.obj-mission h3 { font-size: 24px; margin-top: 4px; }
+.letterish { font-size: 18px; line-height: 1.5; }
+.tip-line { background: rgba(201,160,67,.16); border-left: 3px solid var(--gold); padding: 6px 10px; font-style: italic; }
+.tip-line::before { content: 'Conseil — '; font-style: normal; font-family: 'FellSC', serif; color: var(--blood); }
+.goal { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px dotted #b8954a; font-size: 16px; }
+.goal .pts { font-family: 'FellSC', serif; color: var(--blood); min-width: 46px; }
+.goal .who { margin-left: auto; font-size: 13px; font-style: italic; }
+.goal .who.mine { color: var(--navy); font-weight: bold; }
+.goal .who.theirs { color: var(--blood); }
+.goal.key { font-weight: bold; }
+.goal button { background: none; border: 1px solid #b8954a; font-size: 12px; padding: 1px 6px; border-radius: 3px; }
+.obj-score { margin: 10px 0 6px; font-size: 16px; }
+#objPanel .row-end { margin-top: 8px; }
+
+/* tutoriel */
+#coach { position: fixed; inset: 0; z-index: 40; pointer-events: auto; }
+.coach-hole { position: absolute; border-radius: 8px; box-shadow: 0 0 0 4000px rgba(8,10,20,.62), 0 0 0 3px var(--gold), 0 0 24px 6px rgba(240,214,138,.6); transition: all .3s; pointer-events: none; }
+.coach-bubble { position: absolute; width: min(380px, calc(100vw - 24px)); padding: 14px 18px 12px; background: radial-gradient(ellipse at 50% 20%, #fbf3df, var(--paper)); border: 2px solid var(--gold); box-shadow: 0 0 0 3px #3a2a14, 0 12px 30px rgba(0,0,0,.6); border-radius: 4px; transition: all .3s; }
+.coach-bubble h3 { margin: 2px 0 6px; font-size: 21px; }
+.coach-bubble p { margin: 0 0 10px; font-size: 16px; line-height: 1.4; }
+.coach-step { font-size: 12px; font-style: italic; color: var(--ink2); }
+.coach-btns { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.coach-btns .btn { min-width: 0; padding: 7px 18px; font-size: 17px; }
+
+/* paysage */
+#rotate { position: fixed; inset: 0; z-index: 45; display: flex; align-items: center; justify-content: center; text-align: center; background: linear-gradient(160deg, #23304f, #0b0f1a); color: var(--paper); font-size: 21px; padding: 30px; }
+#rotate .emblem { width: 80px; height: 80px; animation: tilt 2.4s ease-in-out infinite; }
+@keyframes tilt { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(90deg); } }
+#rotate .btn-mini { margin-top: 18px; }
+
+/* mobile en paysage : on gagne chaque pixel */
+@media (max-height: 520px) {
+  #hudTop { top: 4px; padding: 0 6px; }
+  .hud-cart { padding: 2px 10px 3px; box-shadow: 0 0 0 1px #3a2a14, 0 4px 10px rgba(0,0,0,.5); }
+  .hud-cart.left { display: flex; }
+  .hud-cart.left b { font-size: 15px; }
+  .hud-cart.left span { font-size: 11px; }
+  .hud-cart.center { min-width: 150px; padding-top: 3px; }
+  #hudClock { font-size: 19px; }
+  #hudTurn, #hudWeather { font-size: 10.5px; }
+  .hud-cart.right { display: flex; font-size: 12px; }
+  #hudSide { font-size: 13px; }
+  #hudCouriers svg { width: 14px; height: 14px; }
+  #hudBottom { bottom: 4px; gap: 5px; padding: 0 6px; flex-wrap: nowrap; }
+  .tool { padding: 5px 9px; font-size: 14px; }
+  .tool svg { width: 19px; height: 19px; }
+  .tool span { display: none; }
+  .tool.go span.short { display: inline; font-size: 14px; }
+  .tool.go span.long { display: none; }
+  .tool.small { padding: 4px 7px; font-size: 13px; }
+  .prog { width: 60px; }
+  .panel { top: 4px; bottom: 4px; padding: 6px 10px; width: calc(100% - 12px); box-shadow: 0 0 0 2px #3a2a14, 0 0 0 4px var(--gold); }
+  .panel-head { padding-bottom: 3px; margin-bottom: 4px; }
+  .panel-head h2 { font-size: 18px; }
+  .panel-head .muted { font-size: 12px; }
+  .panel-head .x { width: 30px; height: 30px; font-size: 15px; }
+  .legend { display: none; }
+  .desk-body { grid-template-columns: minmax(200px, 36%) 1fr; grid-template-rows: none; gap: 10px; }
+  .unit-list { border-right: 1px dashed #b8954a; border-bottom: none; }
+  .uitem { padding: 4px 6px; font-size: 12.5px; }
+  .uitem b { font-size: 14px; }
+  .letter-to { font-size: 15px; margin: 2px 0 6px; }
+  .actions button { padding: 4px 9px; font-size: 13.5px; }
+  .letter-text { font-size: 18px; min-height: 60px; }
+  .letter-sig { font-size: 24px; }
+  .dispatches { max-height: 52px; }
+  .obj-mission h3 { font-size: 19px; }
+  .letterish { font-size: 15px; }
+  .goal { font-size: 14px; padding: 3px 0; }
+  #tent .drape { width: 4.5vw; min-width: 24px; }
+  #tent .valance { height: 18px; background-size: 24px 18px, 100% 6px; }
+  #phaseBanner { top: 62px; font-size: 24px; }
+  #toast { bottom: 50px; }
+  .toast { font-size: 13px; padding: 5px 12px; }
+  .coach-bubble { padding: 10px 14px 8px; }
+  .coach-bubble h3 { font-size: 18px; }
+  .coach-bubble p { font-size: 14px; }
+  .sheet { padding: 14px 18px; }
+  .cards { grid-template-columns: repeat(4, 1fr); }
+  .card p { display: none; }
+  .cartouche { padding: 16px 30px 14px; }
+  .cartouche .emblem { width: 54px; height: 54px; }
+  h1 { font-size: 42px; }
+  .sub { font-size: 15px; }
+  .menu-buttons { margin-top: 10px; gap: 8px; }
+  .btn { padding: 7px 20px; font-size: 17px; }
+}

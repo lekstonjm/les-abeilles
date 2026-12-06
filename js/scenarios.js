@@ -15,6 +15,10 @@ const G = (name, moral, autonomy, aggr) => ({ name, moral, autonomy, aggr });
 /* ------------------------------------------------------------------ */
 const austerlitz = {
   id: 'austerlitz',
+  brief: {
+    A: { title: "Le piège d'Austerlitz", text: "Laissez les coalisés s'engager contre votre droite : Legrand et les tirailleurs doivent tenir Telnitz et Sokolnitz. Quand le brouillard se lèvera, vers 9 h, lancez Saint-Hilaire et Vandamme à l'assaut du plateau de Pratzen, le cœur de la position ennemie, qu'ils auront dégarni.", goals: ['plateau', 'pratzen', 'sokolnitz', 'telnitz', 'santon'], tip: "Envoyez d'abord Saint-Hilaire « occuper » Pratzen, puis le plateau, et ordonnez à Legrand de « tenir » à Sokolnitz." },
+    B: { title: 'Tourner la droite française', text: "Les colonnes de Doktorov, Langeron et Przybyszewski descendent sur Telnitz et Sokolnitz pour couper Bonaparte de la route de Vienne. Mais ne dégarnissez pas le plateau de Pratzen : c'est là que l'Empereur frappera.", goals: ['plateau', 'telnitz', 'sokolnitz', 'pratzen', 'blasowitz'], tip: "Gardez Kollowrat et la Garde russe sur le plateau : ordonnez-leur de le « tenir »." },
+  },
   name: 'Austerlitz',
   date: '2 décembre 1805',
   subtitle: 'La bataille des Trois Empereurs',
@@ -119,6 +123,10 @@ const austerlitz = {
 /* ------------------------------------------------------------------ */
 const iena = {
   id: 'iena',
+  brief: {
+    A: { title: 'Déboucher du Landgrafenberg', text: "Dans le brouillard, élargissez la tête de pont : Closewitz, Cospeda et Lützeroda. Puis emportez Vierzehnheiligen avant que le corps de Rüchel n'arrive de Weimar, vers 13 h. Ney, Soult et Murat vous rejoignent dans la matinée.", goals: ['vierzehn', 'landgraf', 'closewitz', 'cospeda', 'lutzeroda'], tip: "Envoyez Suchet sur Closewitz et Gazan sur Cospeda ; gardez la Garde au Landgrafenberg." },
+    B: { title: 'Rejeter les Français dans la Saale', text: "L'ennemi a hissé des troupes sur le Landgrafenberg pendant la nuit. Contenez-le autour de Closewitz et de Cospeda, et tenez à tout prix Vierzehnheiligen jusqu'à l'arrivée du corps de Rüchel, vers 13 h.", goals: ['vierzehn', 'landgraf', 'lutzeroda', 'closewitz', 'isserstedt'], tip: "Placez Grawert pour « tenir » Vierzehnheiligen et gardez vos cuirassiers pour charger les colonnes qui débouchent." },
+  },
   name: 'Iéna',
   date: '14 octobre 1806',
   subtitle: "L'Empereur contre Hohenlohe",
@@ -202,6 +210,10 @@ const iena = {
 /* ------------------------------------------------------------------ */
 const waterloo = {
   id: 'waterloo',
+  brief: {
+    A: { title: 'Percer à Mont-Saint-Jean', text: "Percez le centre anglo-allié : prenez la Haye-Sainte, puis la ferme de Mont-Saint-Jean, qui commande la route de Bruxelles. Hâtez-vous : les Prussiens de Bülow déboucheront du bois de Paris vers 16 h 30, et Plancenoit devra tenir sur votre flanc droit.", goals: ['msj', 'hs', 'belle', 'hougoumont', 'plancenoit'], tip: "La Grande Batterie pilonne déjà la Haye-Sainte : envoyez-y Donzelot, et gardez Lobau en réserve pour Plancenoit." },
+    B: { title: 'Tenir la crête', text: "Tenez la crête de Mont-Saint-Jean jusqu'au soir. Hougoumont et la Haye-Sainte sont vos bastions avancés. Blücher a promis de venir : Bülow vers 16 h 30 par le bois de Paris, Zieten vers 19 h par Smohain.", goals: ['msj', 'hs', 'hougoumont', 'papelotte', 'plancenoit'], tip: "Ordonnez à vos divisions de « tenir » ; réservez la cavalerie pour charger les colonnes françaises ébranlées." },
+  },
   name: 'Waterloo',
   date: '18 juin 1815',
   subtitle: 'Mont-Saint-Jean',
@@ -291,6 +303,10 @@ const waterloo = {
 /* ------------------------------------------------------------------ */
 const trafalgar = {
   id: 'trafalgar',
+  brief: {
+    A: { title: 'Gagner Cadix', text: "La flotte combinée doit rallier Cadix sans se laisser couper. Tenez le centre et la tête de ligne, faites payer cher la percée anglaise, et ne laissez pas vos vaisseaux être pris un à un.", goals: ['cadix', 'centre', 'tete', 'queue'], tip: "Ordonnez à Dumanoir de revenir vers « le centre de la ligne » plutôt que de filer vers Cadix." },
+    B: { title: "L'Angleterre compte sur chacun", text: "Coupez la ligne ennemie au centre et à la queue, engagez bord à bord, prenez un maximum de vaisseaux et barrez la route de Cadix.", goals: ['centre', 'queue', 'cadix', 'tete'], tip: "Les deux colonnes sont déjà lancées : gardez les frégates hors du feu, elles portent vos ordres." },
+  },
   name: 'Trafalgar',
   date: '21 octobre 1805',
   subtitle: 'Au large du cap',

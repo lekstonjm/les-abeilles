@@ -37,10 +37,23 @@ export function drawMap(cv, scn, st, side, opts = {}) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, W, H);
   const pad = 14;
-  const k = Math.min((W - 2 * pad) / MAP_W, (H - 2 * pad) / MAP_H);
-  const ox = (W - MAP_W * k) / 2, oy = (H - MAP_H * k) / 2;
+  const k0 = Math.min((W - 2 * pad) / MAP_W, (H - 2 * pad) / MAP_H);
+  const zoom = opts.zoom || 1;
+  const k = k0 * zoom;
+  const cx = opts.cx ?? MAP_W / 2, cz = opts.cz ?? MAP_H / 2;
+  const ox = W / 2 - cx * k, oy = H / 2 - cz * k;
   const P = (x, z) => [ox + x * k, oy + z * k];
-  const view = { k, ox, oy, toWorld: (sx, sy) => [(sx - ox) / k, (sy - oy) / k], P };
+  const view = { k, k0, ox, oy, W, H, toWorld: (sx, sy) => [(sx - ox) / k, (sy - oy) / k], P };
+  // étiquettes sans chevauchement
+  const rects = [];
+  const label = (text, x, y, force) => {
+    const w = g.measureText(text).width, h = 12;
+    const r = [x - 1, y - h, x + w + 1, y + 3];
+    if (!force && rects.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1])) return false;
+    rects.push(r);
+    g.fillText(text, x, y);
+    return true;
+  };
 
   // fond
   g.fillStyle = 'rgba(255,250,235,.35)';
@@ -107,6 +120,7 @@ export function drawMap(cv, scn, st, side, opts = {}) {
 
   // repères
   view.hits = [];
+  view.unitHits = [];
   g.textAlign = 'left';
   for (const l of scn.landmarks) {
     const [x, y] = P(l.x, l.z);
@@ -129,10 +143,10 @@ export function drawMap(cv, scn, st, side, opts = {}) {
       g.fillStyle = nat ? nat.coat : '#fff8'; g.strokeStyle = '#7a1d1d'; g.lineWidth = 1.2;
       star(g, x - 12, y - 10, 6); g.fill(); g.stroke();
     }
-    g.font = `italic ${Math.max(11, Math.min(15, 12 * (W / 900)))}px Fell, Georgia, serif`;
+    g.font = `italic ${Math.round(Math.max(11, Math.min(16, 10 + zoom * 1.5)))}px Fell, Georgia, serif`;
     const sel = opts.target === l.id;
     g.fillStyle = sel ? '#7a1d1d' : '#2a1c10';
-    g.fillText(l.name, x + 10, y + 4);
+    label(l.name, x + 10, y + 4, l.vp || sel);
     if (sel) { g.strokeStyle = '#7a1d1d'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 13, 0, 7); g.stroke(); }
     view.hits.push({ id: l.id, x, y });
   }
@@ -159,9 +173,10 @@ export function drawMap(cv, scn, st, side, opts = {}) {
     const nat = NATIONS[u.nation] || myNat;
     drawBlock(g, P(r.x, r.z), u.type, nat.coat, false, r.status === 'routed' || gone, opts.selected === u.id);
     const [x, y] = P(r.x, r.z);
+    if (!gone) view.unitHits.push({ id: u.id, x, y });
     g.font = 'italic 11px Fell, Georgia, serif'; g.fillStyle = '#1b2440';
     const age = st.time - r.t;
-    g.fillText(`${shortName(u.name)}${age > 2 ? ' · ' + fmtTime(r.t) : ''}`, x + 12, y - 6);
+    label(`${shortName(u.name)}${age > 2 ? ' · ' + fmtTime(r.t) : ''}`, x + 12, y - 6, opts.selected === u.id);
     // estafettes en route vers cette troupe
     const out = st.couriers.filter((c) => c.side === side && c.unitId === u.id && c.phase === 'out');
     if (out.length) {
@@ -185,21 +200,21 @@ export function drawMap(cv, scn, st, side, opts = {}) {
     drawBlock(g, P(e.x, e.z), e.type, nat.coat, true, e.status === 'routed', false);
     const [x, y] = P(e.x, e.z);
     g.font = 'italic 11px Fell, Georgia, serif'; g.fillStyle = '#7a1d1d';
-    g.fillText(`~${e.men} h · ${fmtTime(e.t)}`, x + 12, y + 12);
+    label(`~${e.men} h · ${fmtTime(e.t)}`, x + 12, y + 12);
     g.globalAlpha = 1;
   }
   // cadre
   g.strokeStyle = '#2a1c10'; g.lineWidth = 2; g.strokeRect(ox, oy, MAP_W * k, MAP_H * k);
   g.lineWidth = 0.8; g.strokeRect(ox - 4, oy - 4, MAP_W * k + 8, MAP_H * k + 8);
   // rose des vents
-  const [rx, ry] = [ox + MAP_W * k - 40, oy + 44];
+  const [rx, ry] = [W - 34, 44];
   g.strokeStyle = '#2a1c10'; g.fillStyle = '#2a1c10'; g.lineWidth = 1;
   g.beginPath(); g.moveTo(rx, ry - 26); g.lineTo(rx + 5, ry); g.lineTo(rx, ry + 26); g.lineTo(rx - 5, ry); g.closePath(); g.stroke();
   g.beginPath(); g.moveTo(rx, ry - 26); g.lineTo(rx + 5, ry); g.lineTo(rx - 5, ry); g.closePath(); g.fill();
   g.font = '13px FellSC, serif'; g.textAlign = 'center'; g.fillText('N', rx, ry - 30);
   // échelle
   const L = 1000 * k;
-  const sx = ox + 16, sy = oy + MAP_H * k - 16;
+  const sx = 16, sy = H - 14;
   g.fillStyle = '#2a1c10'; g.fillRect(sx, sy, L / 2, 4); g.strokeRect(sx, sy, L, 4);
   g.font = 'italic 11px Fell, serif'; g.textAlign = 'left'; g.fillText('1 000 mètres', sx, sy - 5);
   return view;
@@ -237,9 +252,9 @@ function drawBlock(g, [x, y], type, color, enemy, routed, sel) {
   if (sel) { g.strokeStyle = '#c9a043'; g.lineWidth = 2; g.strokeRect(x - w / 2 - 4, y - h / 2 - 4, w + 8, h + 8); }
 }
 
-export function mapHit(view, sx, sy) {
-  let best = null, bd = 26;
-  for (const h of view.hits) {
+export function mapHit(view, sx, sy, units = false) {
+  let best = null, bd = units ? 18 : 26;
+  for (const h of units ? view.unitHits : view.hits) {
     const d = Math.hypot(h.x - sx, h.y - sy);
     if (d < bd) { bd = d; best = h.id; }
   }

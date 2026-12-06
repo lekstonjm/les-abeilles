@@ -34,6 +34,7 @@
       <symbol id="i-pen" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 20c4-1 6-3 9-7l6-9c-4 1-8 4-11 8-2 3-3 5-4 8zM4 20l5-5"/></symbol>
       <symbol id="i-book" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M4 5c3-1 6-1 8 1 2-2 5-2 8-1v14c-3-1-6-1-8 1-2-2-5-2-8-1zM12 6v14"/></symbol>
       <symbol id="i-glass" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M6 3h12M6 21h12M7 3c0 5 10 6 10 9s-10 4-10 9M17 3c0 5-10 6-10 9"/></symbol>
+      <symbol id="i-flag" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 21V3M5 4c4-2 7 2 11 0l3-1v9l-3 1c-4 2-7-2-11 0"/></symbol>
       <symbol id="i-horse" viewBox="0 0 24 24"><path fill="currentColor" d="M7 20l1-6c-2-1-3-3-2-5l3-4 1-3 2 2 4 1c2 1 3 3 2 5l-1 1-2-1-1 2 2 8h-2l-2-6-2 1-1 5z"/></symbol>
     </defs>
   </svg>
@@ -121,6 +122,7 @@
     </div>
     <div id="phaseBanner"></div>
     <div id="hudBottom">
+      <button class="tool" id="tObj" title="Ordre du jour (O)"><svg><use href="#i-flag"/></svg><span>Objectifs</span></button>
       <button class="tool" id="tSpy" title="Longue-vue (Espace)"><svg><use href="#i-spy"/></svg><span>Longue-vue</span></button>
       <button class="tool" id="tMap" title="Carte (C)"><svg><use href="#i-map"/></svg><span>Carte</span></button>
       <button class="tool" id="tDesk" title="Écritoire (E)"><svg><use href="#i-pen"/></svg><span>Écritoire</span></button>
@@ -133,7 +135,7 @@
         <button class="tool small" id="tSkip">Fin du tour</button>
         <div class="prog"><div id="progBar"></div></div>
       </div>
-      <button class="tool go" id="tGo" title="Entrée"><svg><use href="#i-glass"/></svg><span>Laisser le temps s'écouler</span></button>
+      <button class="tool go" id="tGo" title="Entrée"><svg><use href="#i-glass"/></svg><span class="long">Laisser le temps s'écouler</span><span class="short">Exécuter</span></button>
       <button class="tool" id="tMenu" title="Menu">☰</button>
     </div>
     <div id="tip" hidden></div>
@@ -166,8 +168,16 @@
     <!-- carte -->
     <div id="mapPanel" class="panel" hidden>
       <div class="panel-head"><h2>Carte d'état-major</h2><span class="muted">positions selon les derniers rapports</span><button class="x" data-close>✕</button></div>
-      <canvas id="mapCanvas"></canvas>
-      <div class="legend muted">Touchez un repère pour y pointer la longue-vue — ou pour le désigner comme objectif quand l'écritoire est ouverte.</div>
+      <div class="map-wrap">
+        <canvas id="mapCanvas"></canvas>
+        <div class="map-tools">
+          <button id="mapZoomIn" title="Zoomer">+</button>
+          <button id="mapZoomOut" title="Dézoomer">−</button>
+          <button id="mapHq" title="Centrer sur le quartier général">⛺</button>
+          <button id="mapHome" title="Toute la carte">⤢</button>
+        </div>
+      </div>
+      <div class="legend muted">Glissez pour déplacer, pincez ou molette pour zoomer. Touchez un repère pour y pointer la longue-vue (ou le désigner comme objectif depuis l'écritoire), une de vos troupes pour lui écrire.</div>
     </div>
 
     <!-- journal -->
@@ -176,12 +186,33 @@
       <div id="journalList" class="journal-list"></div>
     </div>
 
+    <!-- ordre du jour -->
+    <div id="objPanel" class="panel" hidden>
+      <div class="panel-head"><h2>Ordre du jour</h2><span id="objSub" class="muted"></span><button class="x" data-close>✕</button></div>
+      <div class="obj-body">
+        <div class="obj-mission">
+          <h3 id="objTitle"></h3>
+          <p id="objText" class="letterish"></p>
+          <p id="objTip" class="tip-line"></p>
+          <p id="objRules" class="muted small"></p>
+        </div>
+        <div class="obj-goals">
+          <h3>Objectifs ★</h3>
+          <div id="objList"></div>
+          <div id="objScore" class="obj-score"></div>
+          <div id="objReinf" class="muted small"></div>
+        </div>
+      </div>
+      <div class="row-end"><button class="btn gold" id="btnObjOk">À vos ordres</button></div>
+    </div>
+
     <!-- menu en jeu -->
     <div id="ingame" class="panel small" hidden>
       <div class="panel-head"><h2>Pause</h2><button class="x" data-close>✕</button></div>
       <div class="menu-buttons">
         <button class="btn" id="btnResume">Reprendre</button>
         <button class="btn" id="btnHelp2">Instructions</button>
+        <button class="btn" id="btnTuto">Revoir le tutoriel</button>
         <button class="btn" id="btnResign">Demander l'armistice</button>
         <button class="btn" id="btnQuit">Retour au menu (partie sauvegardée)</button>
       </div>
@@ -210,6 +241,26 @@
       </div>
     </div>
   </section>
+
+  <!-- tutoriel -->
+  <div id="coach" hidden>
+    <div class="coach-hole"></div>
+    <div class="coach-bubble">
+      <div class="coach-step" id="coachStep"></div>
+      <h3 id="coachTitle"></h3>
+      <p id="coachText"></p>
+      <div class="coach-btns"><button class="btn-mini" id="coachSkip">Passer le tutoriel</button><button class="btn gold" id="coachNext">Suivant</button></div>
+    </div>
+  </div>
+
+  <!-- mode paysage -->
+  <div id="rotate" hidden>
+    <div>
+      <svg class="emblem"><use href="#bee"/></svg>
+      <p>Tournez votre appareil :<br>le champ de bataille se contemple <b>en paysage</b>.</p>
+      <button class="btn-mini" id="rotateDismiss">Continuer quand même</button>
+    </div>
+  </div>
 
   <div id="loading" hidden><div>Le diorama s'installe…</div></div>
 
