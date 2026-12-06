@@ -200,7 +200,10 @@ export function drawMap(cv, scn, st, side, opts = {}) {
     drawBlock(g, P(e.x, e.z), e.type, nat.coat, true, e.status === 'routed', false);
     const [x, y] = P(e.x, e.z);
     g.font = 'italic 11px Fell, Georgia, serif'; g.fillStyle = '#7a1d1d';
-    label(`~${e.men} h · ${fmtTime(e.t)}`, x + 12, y + 12);
+    const what = e.ident && e.name ? shortName(e.name) : ENEMY_WORD[e.type] || 'Troupe ennemie';
+    const shown = label(what, x + 12, y - 3);
+    label(`~${e.men.toLocaleString('fr-FR')} h · ${fmtTime(e.t)}`, x + 12, y + (shown ? 13 : 4));
+    view.unitHits.push({ id: id, x, y, enemy: true });
     g.globalAlpha = 1;
   }
   // cadre
@@ -220,6 +223,7 @@ export function drawMap(cv, scn, st, side, opts = {}) {
   return view;
 }
 
+export const ENEMY_WORD = { inf: 'Infanterie ennemie', cav: 'Cavalerie ennemie', art: 'Artillerie ennemie', ship: 'Vaisseau ennemi', frigate: 'Frégate ennemie' };
 function shortName(n) { return n.replace(/^(Division|Colonne|Avant-garde|Brigade de|Corps de|Escadre de|Escadre d')\s*/i, '').slice(0, 26); }
 
 function star(g, x, y, r) {
@@ -254,7 +258,7 @@ function drawBlock(g, [x, y], type, color, enemy, routed, sel) {
 
 export function mapHit(view, sx, sy, units = false) {
   let best = null, bd = units ? 18 : 26;
-  for (const h of units ? view.unitHits : view.hits) {
+  for (const h of units ? view.unitHits.filter((q) => !!q.enemy === (units === 'enemy')) : view.hits) {
     const d = Math.hypot(h.x - sx, h.y - sy);
     if (d < bd) { bd = d; best = h.id; }
   }

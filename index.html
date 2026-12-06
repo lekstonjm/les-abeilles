@@ -175,9 +175,23 @@
           <button id="mapZoomOut" title="Dézoomer">−</button>
           <button id="mapHq" title="Centrer sur le quartier général">⛺</button>
           <button id="mapHome" title="Toute la carte">⤢</button>
+          <button id="mapKey" title="Légende">?</button>
+        </div>
+        <div id="mapLegend" class="map-legend" hidden>
+          <h3>Légende</h3>
+          <div><i class="mk inf"></i>Infanterie</div>
+          <div><i class="mk cav"></i>Cavalerie</div>
+          <div><i class="mk art"></i>Artillerie</div>
+          <div><i class="mk inf own"></i>Vos troupes <em>(nom · heure du dernier rapport)</em></div>
+          <div><i class="mk inf foe"></i>Ennemi aperçu <em>(effectif estimé · heure)</em></div>
+          <div><i class="mk inf foe old"></i>Observation ancienne, peut-être périmée</div>
+          <div><i class="mk inf rout"></i>Troupe en déroute</div>
+          <div><b class="star">★</b>Objectif de la bataille (couleur du maître des lieux)</div>
+          <div><b>✉</b>Estafette en route</div>
+          <p>Les étiquettes se cachent quand elles se chevauchent : zoomez pour tout lire, ou touchez une troupe ennemie pour son détail et y pointer la longue-vue.</p>
         </div>
       </div>
-      <div class="legend muted">Glissez pour déplacer, pincez ou molette pour zoomer. Touchez un repère pour y pointer la longue-vue (ou le désigner comme objectif depuis l'écritoire), une de vos troupes pour lui écrire.</div>
+      <div class="legend muted">Glissez pour déplacer, pincez ou molette pour zoomer. Touchez un repère pour y pointer la longue-vue (ou le désigner comme objectif depuis l'écritoire), une de vos troupes pour lui écrire, une troupe ennemie pour la détailler. Bouton ? : légende.</div>
     </div>
 
     <!-- journal -->

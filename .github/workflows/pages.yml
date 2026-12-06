@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: 22
       - name: Vérifier la syntaxe des modules
-        run: for f in js/*.js sw.js; do node --check "$f"; done
+        run: for f in js/*.js; do node --input-type=module --check < "$f" || exit 1; done && node --check sw.js
       - name: Simuler une bataille complète par scénario
         run: |
           node --input-type=module -e "

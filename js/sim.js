@@ -466,7 +466,8 @@ function observe(st) {
         const prev = K.enemy[u.id];
         const est = Math.round((u.men * (0.85 + 0.3 * rand(st))) / 100) * 100;
         if (!prev) log(st, side, `${fmtTime(st.time)} — On distingue à la longue-vue une troupe ennemie (${TYPES[u.type].label.toLowerCase()}, ~${est} hommes) près ${de(nearestLandmark(st, u.x, u.z).l.name)}.`, 'sight');
-        K.enemy[u.id] = { t: st.time, x: Math.round(u.x), z: Math.round(u.z), type: u.type, men: est, status: u.status, name: u.name, nation: u.nation };
+        const ident = true; // drapeaux et uniformes reconnus à la longue-vue
+        K.enemy[u.id] = { t: st.time, x: Math.round(u.x), z: Math.round(u.z), type: u.type, men: est, status: u.status, name: u.name, nation: u.nation, ident };
       }
     }
   }
@@ -1037,7 +1038,7 @@ function deliver(st, c, u) {
     const near = [];
     for (const e of st.units) {
       if (e.side === u.side || !active(e)) continue;
-      if (dist(e, u) < 900 * weatherAt(scn, st.time).vis) near.push({ id: e.id, x: Math.round(e.x), z: Math.round(e.z), type: e.type, men: Math.round(e.men / 100) * 100, status: e.status, name: e.name, nation: e.nation });
+      if (dist(e, u) < 900 * weatherAt(scn, st.time).vis) near.push({ id: e.id, x: Math.round(e.x), z: Math.round(e.z), type: e.type, men: Math.round(e.men / 100) * 100, status: e.status, name: e.name, nation: e.nation, ident: true });
     }
     c.report = { unitId: u.id, snap: snapshot(st, u), near, ack: true };
   }

@@ -7,7 +7,7 @@ import {
 import { aiOrders } from './ai.js';
 import { composeOrderText, letterHeader, signature } from './orders.js';
 import { landmarksById } from './terrain.js';
-import { drawMap, mapHit } from './mapview.js';
+import { drawMap, mapHit, ENEMY_WORD } from './mapview.js';
 import { le, de } from './fr.js';
 
 const $ = (s) => document.querySelector(s);
@@ -587,6 +587,17 @@ function mapTap(sx, sy) {
     closePanels('desk'); $('#desk').hidden = false; renderDesk();
     return;
   }
+  const eid = !G.mapPick && mapHit(v, sx, sy, 'enemy');
+  if (eid) {
+    const e = G.st.knowledge[G.side].enemy[eid];
+    const near = nearestName(e.x, e.z);
+    const who = e.ident && e.name ? `« ${e.name} » (${(ENEMY_WORD[e.type] || 'troupe ennemie').toLowerCase()})` : (ENEMY_WORD[e.type] || 'Troupe ennemie') + ', non identifiée';
+    G.dio.lookAtPoint(G.st, e);
+    G.dio.setFov(Math.min(G.dio.fovTarget, 14));
+    closePanels();
+    toast(`${who} : environ ${e.men.toLocaleString('fr-FR')} hommes, vue à ${fmtTime(e.t)} près ${de(near)}${e.status === 'routed' ? ', en déroute' : ''}. La longue-vue s'y tourne.`);
+    return;
+  }
   const id = mapHit(v, sx, sy);
   if (!id) return;
   if (G.mapPick && G.phase === 'orders') {
@@ -651,6 +662,7 @@ function initMapControls() {
   mc.addEventListener('wheel', (e) => { e.preventDefault(); zoomMapAt(Math.exp(-e.deltaY * 0.0015), ...rel(e)); }, { passive: false });
   $('#mapZoomIn').onclick = () => zoomMapAt(1.5, mc.clientWidth / 2, mc.clientHeight / 2);
   $('#mapZoomOut').onclick = () => zoomMapAt(1 / 1.5, mc.clientWidth / 2, mc.clientHeight / 2);
+  $('#mapKey').onclick = () => { $('#mapLegend').hidden = !$('#mapLegend').hidden; };
   $('#mapHome').onclick = () => { G.mapCam = { zoom: 1, cx: 2500, cz: 1800 }; renderMap(); };
   $('#mapHq').onclick = () => { const h = hqPos(G.st, G.side); G.mapCam = { zoom: 2.5, cx: h.x, cz: h.z }; clampMap(); renderMap(); };
 }
