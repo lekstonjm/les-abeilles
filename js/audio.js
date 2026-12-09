@@ -130,7 +130,46 @@ function bugle() {
   }
 }
 
+// grattement de plume, tout près : bruit aigu filtré, en traits courts et irréguliers
+function quillStrokes(t0, dur, out) {
+  let t = t0;
+  while (t < t0 + dur) {
+    const len = 0.05 + Math.random() * 0.13;
+    const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.playbackRate.value = 0.8 + Math.random() * 0.5;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2600 + Math.random() * 2600; bp.Q.value = 1.8;
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1500;
+    const g = ctx.createGain(); const v = 0.25 + Math.random() * 0.3;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(v, t + len * 0.25);
+    g.gain.linearRampToValueAtTime(v * 0.6, t + len * 0.7);
+    g.gain.linearRampToValueAtTime(0, t + len);
+    s.connect(bp).connect(hp).connect(g).connect(out);
+    s.start(t, Math.random() * 1.5, len + 0.02);
+    t += len + (Math.random() < 0.15 ? 0.12 + Math.random() * 0.2 : 0.01 + Math.random() * 0.05);
+  }
+}
+
 export const Sound = {
+  // la plume court sur le papier pendant `dur` secondes ; renvoie une fonction pour l'interrompre
+  quill(dur) {
+    if (!ctx || !enabled || ctx.state !== 'running') return () => {};
+    const out = ctx.createGain(); out.gain.value = 0.55; out.connect(master);
+    quillStrokes(ctx.currentTime + 0.02, dur, out);
+    return () => { out.gain.setTargetAtTime(0, ctx.currentTime, 0.02); setTimeout(() => out.disconnect(), 300); };
+  },
+  // cachet de cire : un petit choc mat
+  seal() {
+    if (!ctx || !enabled || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    const out = ctx.createGain(); out.gain.value = 0.7; out.connect(master);
+    const s = ctx.createBufferSource(); s.buffer = noiseBuf;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.8, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    s.connect(lp).connect(g).connect(out); s.start(t, 0.3, 0.15);
+    const o = ctx.createOscillator(); o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(70, t + 0.1);
+    const og = ctx.createGain(); og.gain.setValueAtTime(0.5, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    o.connect(og).connect(out); o.start(t); o.stop(t + 0.2);
+  },
   get enabled() { return enabled; },
   setEnabled(v) { enabled = v; localStorage.setItem(KEY, v ? '1' : '0'); if (v) init(); apply(); },
   // à appeler sur un geste de l'utilisateur (le navigateur l'exige)

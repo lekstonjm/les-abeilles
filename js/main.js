@@ -388,6 +388,7 @@ function initPanels() {
   $('#tMenu').onclick = () => togglePanel('ingame');
   $$('[data-close]').forEach((b) => (b.onclick = () => closePanels()));
   $('#btnResume').onclick = () => closePanels();
+  $('#letterText').onclick = finishLetter;
   $('#btnSound').onclick = () => { Sound.setEnabled(!Sound.enabled); soundLabel(); };
   soundLabel();
   window.addEventListener('pointerdown', () => Sound.unlock(), { capture: true });
@@ -481,6 +482,33 @@ function selectRecipient(id) {
   if (!$('#desk').hidden) renderDesk();
 }
 
+// la lettre s'écrit à la plume : seule la partie qui change est réécrite
+const pen = { text: '', shown: 0, raf: 0, stop: null };
+function writeLetter(text, animate = false) {
+  const el = $('#letterText');
+  cancelAnimationFrame(pen.raf);
+  if (pen.stop) { pen.stop(); pen.stop = null; }
+  let k = 0;
+  const cur = pen.text.slice(0, pen.shown);
+  while (k < cur.length && k < text.length && cur[k] === text[k]) k++;
+  pen.text = text;
+  if (!animate || k >= text.length || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    pen.shown = text.length; el.textContent = text; el.classList.remove('writing'); return;
+  }
+  const CPS = 70; // lettres par seconde
+  const t0 = performance.now(), start = k;
+  pen.stop = Sound.quill((text.length - k) / CPS);
+  el.classList.add('writing');
+  const tick = (now) => {
+    pen.shown = Math.min(text.length, start + Math.floor(((now - t0) / 1000) * CPS));
+    el.textContent = text.slice(0, pen.shown);
+    if (pen.shown < text.length) pen.raf = requestAnimationFrame(tick);
+    else { el.classList.remove('writing'); if (pen.stop) { pen.stop(); pen.stop = null; } }
+  };
+  pen.raf = requestAnimationFrame(tick);
+}
+function finishLetter() { if (pen.shown < pen.text.length) writeLetter(pen.text); }
+
 function renderLetter() {
   const st = G.st, f = G.form;
   const u = f.unitId ? unitById(st, f.unitId) : null;
@@ -489,7 +517,7 @@ function renderLetter() {
   $('#targetSel').value = f.target || '';
   if (!u) {
     $('#letterTo').innerHTML = 'Choisissez le destinataire dans la liste.';
-    $('#letterText').textContent = '';
+    writeLetter('');
     $('#btnSeal').disabled = true;
     highlightTarget(null);
     return;
@@ -506,8 +534,8 @@ function renderLetter() {
   $('.targets').style.visibility = need ? 'visible' : 'hidden';
   const ok = f.action && (!need || f.target);
   if (ok) {
-    $('#letterText').textContent = composeOrderText(st, G.side, { unitId: u.id, action: f.action, target: need ? f.target : null });
-  } else $('#letterText').textContent = need ? '… (désignez un point de repère)' : '';
+    writeLetter(composeOrderText(st, G.side, { unitId: u.id, action: f.action, target: need ? f.target : null }), true);
+  } else writeLetter(need ? '… (désignez un point de repère)' : '');
   $('#btnSeal').disabled = !ok;
   highlightTarget(need ? f.target : null);
 }
@@ -535,6 +563,8 @@ function sealOrder() {
   const st = G.st, f = G.form;
   const u = unitById(st, f.unitId);
   if (!u) return;
+  finishLetter();
+  Sound.seal();
   const need = actionNeedsTarget(f.action);
   const order = { unitId: u.id, action: f.action, target: need ? f.target : null };
   order.text = composeOrderText(st, G.side, order);
