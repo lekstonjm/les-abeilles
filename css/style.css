@@ -77,6 +77,8 @@ h3 { font-family: 'FellSC', serif; font-weight: normal; margin: 14px 0 6px; colo
 }
 .sheet.wide { max-width: 1100px; }
 .sheet.scroll { overflow: auto; }
+#select .sheet { overflow: auto; }
+#select .cards { min-height: 140px; flex: 0 1 auto; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; font-size: 17px; line-height: 1.45; }
 .row-end { display: flex; justify-content: flex-end; gap: 14px; margin-top: 18px; flex-wrap: wrap; }
 .row-end .btn { min-width: 0; }
@@ -305,6 +307,7 @@ table.score th { font-family: 'FellSC', serif; font-weight: normal; color: var(-
 
 @media (max-width: 760px) {
   .cards { grid-template-columns: 1fr 1fr; }
+  #select .cards { flex: none; overflow: visible; }
   .cols { grid-template-columns: 1fr; }
   .desk-body { grid-template-columns: 1fr; grid-template-rows: 34% 1fr; }
   .unit-list { border-right: none; border-bottom: 1px dashed #b8954a; }
