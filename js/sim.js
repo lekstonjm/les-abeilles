@@ -84,6 +84,7 @@ function log(st, side, text, kind = 'info') {
   const entry = { t: st.time, text, kind };
   if (side === 'both') { st.journal.A.push(entry); st.journal.B.push({ ...entry }); }
   else st.journal[side].push(entry);
+  return entry;
 }
 
 /* ----------------------------- création ----------------------------- */
@@ -394,6 +395,9 @@ function launchCourier(st, side, order) {
   st.couriers.push(c);
   const lenEst = path.reduce((acc, p, i) => acc + Math.hypot(p.x - (i ? path[i - 1].x : hq.x), p.z - (i ? path[i - 1].z : hq.z)), 0);
   const spd = scn.naval ? 130 : 300;
+  const e = log(st, side, `${fmtTime(st.time)} — Une estafette part au galop pour « ${u.name} » (général ${u.gen.name}).`, 'order');
+  e.letter = order.text || describeOrderShort(st, order);
+  e.courierId = c.id;
   st.sides[side].sent.push({ courierId: c.id, orderId: order.id, unitId: u.id, sentT: st.time, expect: st.time + (2 * lenEst) / spd * 1.9 + 15, state: 'out', warned: false });
 }
 
@@ -1044,7 +1048,7 @@ function deliver(st, c, u) {
   }
   c.deliveredT = st.time;
   const s = st.sides[c.side].sent.find((x) => x.courierId === c.id);
-  if (s) s.state = 'delivered';
+  if (s) { s.state = 'delivered'; s.deliveredT = st.time; }
 }
 
 function homecoming(st, c) {

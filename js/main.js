@@ -333,7 +333,7 @@ function updateHud() {
 }
 
 function updateJournalBadge() {
-  const n = G.st.journal[G.side].length - (G.seen[G.side] || 0);
+  const n = G.st.journal[G.side].slice(G.seen[G.side] || 0).filter((e) => e.kind !== 'order').length;
   const b = $('#jBadge');
   b.hidden = n <= 0;
   b.textContent = n;
@@ -389,6 +389,11 @@ function initPanels() {
   $$('[data-close]').forEach((b) => (b.onclick = () => closePanels()));
   $('#btnResume').onclick = () => closePanels();
   $('#letterText').onclick = finishLetter;
+  document.querySelectorAll('#jFilters button').forEach((b) => (b.onclick = () => {
+    G.jFilter = b.dataset.f;
+    document.querySelectorAll('#jFilters button').forEach((x) => x.classList.toggle('on', x === b));
+    renderJournal();
+  }));
   $('#btnSound').onclick = () => { Sound.setEnabled(!Sound.enabled); soundLabel(); };
   soundLabel();
   window.addEventListener('pointerdown', () => Sound.unlock(), { capture: true });
@@ -826,13 +831,36 @@ function renderJournal() {
   const J = st.journal[G.side];
   const box = $('#journalList');
   box.innerHTML = '';
-  let lastTurn = null;
+  const F = G.jFilter || 'all';
+  const keep = (k) => F === 'all' || (F === 'order' ? k === 'order' : F === 'report' ? k === 'report' || k === 'intel' : k === 'alarm');
+  const sent = st.sides[G.side].sent;
+  let n = 0;
   for (let i = J.length - 1; i >= 0; i--) {
     const e = J[i];
+    if (!keep(e.kind)) continue;
+    n++;
     const p = document.createElement('p');
     p.className = e.kind;
     p.textContent = e.text;
     if (i >= (G.seen[G.side] || 0)) p.style.fontWeight = 'bold';
+    if (e.kind === 'order' && e.letter) {
+      const s = sent.find((x) => x.courierId === e.courierId);
+      const back = s && s.state === 'back';
+      const late = s && s.warned && !back;
+      const tag = document.createElement('span');
+      tag.className = 'ostate' + (back ? ' ok' : late ? ' late' : '');
+      tag.textContent = back ? `remis à ${fmtTime(s.deliveredT)} ✓` : late ? 'sans nouvelles…' : 'en route';
+      p.appendChild(tag);
+      const q = document.createElement('blockquote');
+      q.textContent = e.letter;
+      p.appendChild(q);
+    }
+    box.appendChild(p);
+  }
+  if (!n) {
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.textContent = "Rien à consigner pour l'instant.";
     box.appendChild(p);
   }
   G.seen[G.side] = J.length;

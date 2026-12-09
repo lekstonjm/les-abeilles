@@ -268,6 +268,14 @@ h3 { font-family: 'FellSC', serif; font-weight: normal; margin: 14px 0 6px; colo
 .journal-list { overflow: auto; flex: 1; font-size: 15.5px; line-height: 1.4; padding-right: 6px; }
 .journal-list p { margin: 0 0 8px; padding-left: 12px; border-left: 3px solid #b8954a; }
 .journal-list p.report { border-color: var(--navy); }
+.journal-list p.order { border-color: #c9a043; }
+.journal-list p.order blockquote { margin: 4px 0 0; padding: 4px 10px; font-family: 'Pinyon', cursive; font-size: 19px; line-height: 1.25; font-weight: normal; color: #22160b; background: rgba(255,250,235,.55); border: 1px dashed #c9a043; border-radius: 3px; }
+.ostate { margin-left: 8px; font-size: 12px; font-style: italic; font-weight: normal; padding: 0 6px; border-radius: 8px; background: rgba(27,36,64,.12); color: var(--navy); white-space: nowrap; }
+.ostate.ok { background: rgba(60,110,60,.18); color: #2c5a2c; }
+.ostate.late { background: rgba(122,29,29,.15); color: var(--blood); }
+.jfilters { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }
+.jfilters button { font: inherit; font-size: 13.5px; padding: 3px 10px; color: var(--ink); background: transparent; border: 1px solid #b8954a; border-radius: 12px; }
+.jfilters button.on { background: var(--navy); color: var(--paper); border-color: var(--navy); }
 .journal-list p.alarm { border-color: var(--blood); color: #5c1414; }
 .journal-list p.intel { border-color: #7a5a1a; background: rgba(201,160,67,.12); }
 .journal-list p.weather { border-color: var(--green); font-style: italic; }
