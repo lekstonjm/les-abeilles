@@ -9,6 +9,7 @@ import { composeOrderText, letterHeader, signature } from './orders.js';
 import { landmarksById } from './terrain.js';
 import { drawMap, mapHit, ENEMY_WORD, bearingWord } from './mapview.js';
 import { le, de } from './fr.js';
+import { Sound } from './audio.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -25,7 +26,10 @@ const G = {
 function show(id) {
   $$('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
   G.screen = id;
+  Sound.setActive(id === 'game');
 }
+
+function soundLabel() { $('#btnSound').textContent = `Fond sonore : ${Sound.enabled ? 'oui' : 'non'}`; }
 
 function toast(msg) {
   const d = document.createElement('div');
@@ -384,6 +388,10 @@ function initPanels() {
   $('#tMenu').onclick = () => togglePanel('ingame');
   $$('[data-close]').forEach((b) => (b.onclick = () => closePanels()));
   $('#btnResume').onclick = () => closePanels();
+  $('#btnSound').onclick = () => { Sound.setEnabled(!Sound.enabled); soundLabel(); };
+  soundLabel();
+  window.addEventListener('pointerdown', () => Sound.unlock(), { capture: true });
+  window.addEventListener('keydown', () => Sound.unlock(), { capture: true });
   $('#btnHelp2').onclick = () => { closePanels(); G.helpBack = 'game'; show('help'); };
   $('#btnQuit').onclick = () => { save(); closePanels(); G.phase = 'menu'; show('menu'); };
   $('#btnResign').onclick = () => {
@@ -1030,6 +1038,7 @@ function loop(now) {
     } else if (p) G.dio.track(p, dt);
   }
   const fx = G.fx; G.fx = [];
+  Sound.update(dt, fx, hqPos(st, G.side));
   G.dio.sync(st, G.side, dt, fx);
   G.dio.render();
   updateLabels();
