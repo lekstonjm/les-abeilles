@@ -10,6 +10,7 @@ import { landmarksById } from './terrain.js';
 import { drawMap, mapHit, ENEMY_WORD, bearingWord } from './mapview.js';
 import { le, de } from './fr.js';
 import { Sound } from './audio.js';
+import { adviceFor, staffOf } from './advisors.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -19,7 +20,7 @@ const TUTO_KEY = 'abeilles.tuto.v1';
 const G = {
   st: null, scn: null, dio: null, phase: 'menu', side: 'A', speed: 1, acc: 0, fx: [],
   planners: [], form: { unitId: null, action: null, target: null }, seen: { A: 0, B: 0 }, cameraBySide: {},
-  pick: { scn: SCENARIOS[0].id, side: 'A', mode: 'ai' },
+  pick: { scn: SCENARIOS[0].id, side: 'A', mode: 'ai', adv: localStorage.getItem('abeilles.adv.v1') !== '0' },
 };
 
 /* ------------------------------ écrans ------------------------------ */
@@ -57,6 +58,13 @@ function initMenu() {
   $('#btnContinue').hidden = !localStorage.getItem(SAVE_KEY);
   $('#btnContinue').onclick = () => { goLandscape(); loadSaved(); };
   $('#btnStart').onclick = () => startGame(G.pick.scn, G.pick.side, G.pick.mode);
+  const advSeg = () => $$('#advChoice button').forEach((x) => x.classList.toggle('on', (x.dataset.adv === '1') === G.pick.adv));
+  advSeg();
+  $$('#advChoice button').forEach((b) => (b.onclick = () => {
+    G.pick.adv = b.dataset.adv === '1';
+    localStorage.setItem('abeilles.adv.v1', G.pick.adv ? '1' : '0');
+    advSeg();
+  }));
   $$('#modeChoice button').forEach((b) => (b.onclick = () => {
     G.pick.mode = b.dataset.mode;
     $$('#modeChoice button').forEach((x) => x.classList.toggle('on', x === b));
@@ -125,6 +133,7 @@ async function startGame(scnId, side, mode) {
   goLandscape();
   const humans = mode === 'hotseat' ? ['A', 'B'] : [side];
   const st = createGame(scnId, { mode, humans });
+  st.advisors = !!G.pick.adv;
   await enterGame(st);
   beginTurn();
 }
@@ -216,6 +225,7 @@ function enterOrders(side) {
   updateHud();
   updateJournalBadge();
   G.form = { unitId: null, action: null, target: null };
+  refreshAdvisors(true);
   G.briefed = G.briefed || {};
   if (!G.briefed[side] && G.st.turn === 1) {
     G.briefed[side] = true;
@@ -332,6 +342,53 @@ function updateHud() {
   }
 }
 
+function refreshAdvisors(newTurn) {
+  const on = !!(G.st && G.st.advisors);
+  $('#tAdv').hidden = !on;
+  $('#btnAdv').textContent = `Conseillers : ${on ? 'oui' : 'non'}`;
+  if (!on || G.phase !== 'orders') return;
+  const n = adviceFor(G.st, G.side).filter((x) => x.order).length;
+  $('#advBadge').textContent = n;
+  $('#advBadge').hidden = !n;
+  if (newTurn && n) { $('#tAdv').classList.remove('pulse'); void $('#tAdv').offsetWidth; $('#tAdv').classList.add('pulse'); }
+}
+
+function renderAdvice() {
+  const st = G.st, box = $('#advList');
+  box.innerHTML = '';
+  const list = adviceFor(st, G.side);
+  const L = landmarksById(G.scn);
+  for (const who of staffOf(st, G.side)) {
+    const mine = list.filter((x) => x.who === who);
+    if (!mine.length) continue;
+    const card = document.createElement('div');
+    card.className = 'adv ' + who.mood;
+    const ini = who.name.replace(/^(Le|La|L')\s*/i, '').replace(/^prince de /i, '').charAt(0).toUpperCase();
+    card.innerHTML = `<div class="med">${ini}</div><div><div class="who">${who.name}<small>${who.title}</small></div><div class="says"></div></div>`;
+    const says = card.querySelector('.says');
+    for (const s of mine) {
+      const p = document.createElement('p');
+      p.textContent = `« ${s.text} »`;
+      if (s.order) {
+        p.className = 'sug';
+        const u = unitById(st, s.order.unitId);
+        const t = s.order.target ? L[s.order.target] : null;
+        const b = document.createElement('button');
+        b.textContent = `Dicter : ${u.name} — ${ACTIONS[s.order.action].label.toLowerCase()}${t ? ' ' + t.name : ''}`;
+        b.disabled = G.phase !== 'orders';
+        b.onclick = () => {
+          G.form = { unitId: s.order.unitId, action: s.order.action, target: s.order.target || null };
+          closePanels('desk'); $('#desk').hidden = false; renderDesk();
+        };
+        p.appendChild(document.createElement('br'));
+        p.appendChild(b);
+      }
+      says.appendChild(p);
+    }
+    box.appendChild(card);
+  }
+}
+
 function updateJournalBadge() {
   const n = G.st.journal[G.side].slice(G.seen[G.side] || 0).filter((e) => e.kind !== 'order').length;
   const b = $('#jBadge');
@@ -341,7 +398,8 @@ function updateJournalBadge() {
 
 /* ------------------------------ panneaux ------------------------------ */
 function closePanels(except) {
-  for (const id of ['desk', 'mapPanel', 'journal', 'ingame', 'objPanel']) if (id !== except) $('#' + id).hidden = true;
+  for (const id of ['desk', 'mapPanel', 'journal', 'ingame', 'objPanel', 'advPanel']) if (id !== except) $('#' + id).hidden = true;
+  $('#tAdv').classList.toggle('on', except === 'advPanel');
   $('#tDesk').classList.toggle('on', except === 'desk');
   $('#tMap').classList.toggle('on', except === 'mapPanel');
   $('#tJournal').classList.toggle('on', except === 'journal');
@@ -355,6 +413,7 @@ function togglePanel(id) {
   closePanels(id);
   el.hidden = false;
   if (id === 'desk') renderDesk();
+  if (id === 'advPanel') { renderAdvice(); $('#tAdv').classList.remove('pulse'); $('#advBadge').hidden = true; }
   if (id === 'mapPanel') {
     if (!G.mapCam.init) {
       const mc = $('#mapCanvas');
@@ -377,6 +436,8 @@ function initPanels() {
   $('#tMap').onclick = () => togglePanel('mapPanel');
   $('#tJournal').onclick = () => togglePanel('journal');
   $('#tObj').onclick = () => togglePanel('objPanel');
+  $('#tAdv').onclick = () => togglePanel('advPanel');
+  $('#btnAdv').onclick = () => { G.st.advisors = !G.st.advisors; refreshAdvisors(); closePanels(); };
   $('#btnObjOk').onclick = () => { closePanels(); if (G.afterBrief) { const f = G.afterBrief; G.afterBrief = null; f(); } };
   $('#btnTuto').onclick = () => { closePanels(); startTutorial(); };
   $('#rotateDismiss').onclick = () => { G.rotateDismissed = true; checkRotate(); };
@@ -415,6 +476,7 @@ function initPanels() {
     else if (e.key === 'e' || e.key === 'E') $('#tDesk').click();
     else if (e.key === 'j' || e.key === 'J') togglePanel('journal');
     else if (e.key === 'o' || e.key === 'O') togglePanel('objPanel');
+    else if ((e.key === 'a' || e.key === 'A') && G.st && G.st.advisors) togglePanel('advPanel');
     else if (e.key === 'Escape') closePanels();
     else if (e.key === 'Enter' && G.phase === 'orders' && $('#desk').hidden) endOrders();
     else if (e.key === 'ArrowLeft') G.dio.addLook(0.05 * G.dio.fov / 50, 0);
@@ -579,6 +641,7 @@ function sealOrder() {
   G.form = { unitId: null, action: null, target: null };
   renderDesk();
   updateHud();
+  refreshAdvisors();
 }
 
 function highlightTarget(id) {

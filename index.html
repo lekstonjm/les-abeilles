@@ -35,6 +35,7 @@
       <symbol id="i-book" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M4 5c3-1 6-1 8 1 2-2 5-2 8-1v14c-3-1-6-1-8 1-2-2-5-2-8-1zM12 6v14"/></symbol>
       <symbol id="i-glass" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M6 3h12M6 21h12M7 3c0 5 10 6 10 9s-10 4-10 9M17 3c0 5-10 6-10 9"/></symbol>
       <symbol id="i-flag" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M5 21V3M5 4c4-2 7 2 11 0l3-1v9l-3 1c-4 2-7-2-11 0"/></symbol>
+      <symbol id="i-council" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M2 15c3-1 5-6 10-6s7 5 10 6c-3 2-6 2-10 2s-7 0-10-2zM12 9V6M10 6h4"/><circle cx="12" cy="13" r="1.4" fill="currentColor"/></symbol>
       <symbol id="i-horse" viewBox="0 0 24 24"><path fill="currentColor" d="M7 20l1-6c-2-1-3-3-2-5l3-4 1-3 2 2 4 1c2 1 3 3 2 5l-1 1-2-1-1 2 2 8h-2l-2-6-2 1-1 5z"/></symbol>
     </defs>
   </svg>
@@ -70,6 +71,13 @@
           <div class="seg" id="modeChoice">
             <button data-mode="ai" class="on">L'ordinateur</button>
             <button data-mode="hotseat">Un second joueur<br><small>sur ce même appareil</small></button>
+          </div>
+        </div>
+        <div class="choice">
+          <h3>Expérience</h3>
+          <div class="seg" id="advChoice">
+            <button data-adv="1">Débutant<br><small>l'ordonnance et les maréchaux vous conseillent</small></button>
+            <button data-adv="0">Vétéran<br><small>seul sous la tente</small></button>
           </div>
         </div>
       </div>
@@ -138,6 +146,7 @@
     <div id="phaseBanner"></div>
     <div id="hudBottom">
       <button class="tool" id="tObj" title="Ordre du jour (O)"><svg><use href="#i-flag"/></svg><span>Objectifs</span></button>
+      <button class="tool" id="tAdv" title="Conseil de guerre (A)" hidden><svg><use href="#i-council"/></svg><span>Conseil</span><i id="advBadge" hidden>0</i></button>
       <button class="tool" id="tSpy" title="Longue-vue (Espace)"><svg><use href="#i-spy"/></svg><span>Longue-vue</span></button>
       <button class="tool" id="tMap" title="Carte (C)"><svg><use href="#i-map"/></svg><span>Carte</span></button>
       <button class="tool" id="tDesk" title="Écritoire (E)"><svg><use href="#i-pen"/></svg><span>Écritoire</span></button>
@@ -219,6 +228,12 @@
     </div>
 
     <!-- ordre du jour -->
+    <div id="advPanel" class="panel" hidden>
+      <div class="panel-head"><h2>Conseil de guerre</h2><span class="muted">ils ne savent que ce que rapportent les estafettes</span><button class="x" data-close>✕</button></div>
+      <div id="advList" class="adv-list"></div>
+      <div class="legend muted">« Dicter » prépare la lettre dans l'écritoire : relisez, modifiez si besoin, puis cachetez. Les conseils ne sont que des conseils.</div>
+    </div>
+
     <div id="objPanel" class="panel" hidden>
       <div class="panel-head"><h2>Ordre du jour</h2><span id="objSub" class="muted"></span><button class="x" data-close>✕</button></div>
       <div class="obj-body">
@@ -243,6 +258,7 @@
       <div class="panel-head"><h2>Pause</h2><button class="x" data-close>✕</button></div>
       <div class="menu-buttons">
         <button class="btn" id="btnResume">Reprendre</button>
+        <button class="btn" id="btnAdv">Conseillers : oui</button>
         <button class="btn" id="btnSound">Fond sonore : oui</button>
         <button class="btn" id="btnHelp2">Instructions</button>
         <button class="btn" id="btnTuto">Revoir le tutoriel</button>

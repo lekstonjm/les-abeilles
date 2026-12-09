@@ -1,8 +1,8 @@
 // Service worker : tout le jeu est mis en cache pour jouer hors ligne.
-const CACHE = 'abeilles-v9';
+const CACHE = 'abeilles-v10';
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/main.js', 'js/sim.js', 'js/ai.js', 'js/orders.js', 'js/render.js', 'js/mapview.js', 'js/terrain.js', 'js/scenarios.js', 'js/fr.js', 'js/audio.js',
+  'js/main.js', 'js/sim.js', 'js/ai.js', 'js/orders.js', 'js/render.js', 'js/mapview.js', 'js/terrain.js', 'js/scenarios.js', 'js/fr.js', 'js/audio.js', 'js/advisors.js',
   'vendor/three.module.min.js', 'vendor/BufferGeometryUtils.js',
   'fonts/im-fell-english-latin-400-normal.woff2', 'fonts/im-fell-english-latin-400-italic.woff2',
   'fonts/im-fell-english-sc-latin-400-normal.woff2', 'fonts/pinyon-script-latin-400-normal.woff2',
