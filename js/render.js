@@ -1164,16 +1164,15 @@ export class Diorama {
       const own = c.side === side;
       if (!own && !visibleFromHQ(st, side, c.x, c.z, spy)) continue;
       if (own && !visibleFromHQ(st, side, c.x, c.z, true) && !this.showOwnCouriers) continue;
-      const i = this.courierStart + k;
       const nat = NATIONS[this.scn.sides[c.side].nation];
-      const key = c.side;
-      if (this.courierColored[i] !== key) {
-        const col = new THREE.Color();
-        P.coat.setColorAt(i, col.set(nat.coat)); P.trousers.setColorAt(i, col.set(nat.trousers)); P.saddle.setColorAt(i, col.set('#d6a72c'));
-        P.hat.setColorAt(i, col.set('#1b1b1f')); P.plume.setColorAt(i, col.set('#f2f2f2')); P.horse.setColorAt(i, col.set('#f1ece0')); P.steel.setColorAt(i, col.set('#d8d8de'));
-        for (const m of Object.values(P)) if (m.instanceColor) m.instanceColor.needsUpdate = true;
-        this.courierColored[i] = key;
-      }
+      const visit = c.kind === 'visit' && !this.scn.naval;
+      // l'Empereur en redingote grise sur son cheval blanc, suivi de deux cavaliers d'escorte
+      const riders = visit
+        ? [{ dx: 0, dz: 0, s: 1.35, coat: nat.leaderCoat || (nat === NATIONS.fr ? '#8b8a84' : nat.coat), trousers: '#e9e4d6', saddle: '#7a1d1d', hat: '#111114', plume: '#111114', horse: '#f4f1ea' },
+          { dx: -16, dz: 24, s: 1.2, coat: nat === NATIONS.fr ? '#2f5a34' : nat.coat, trousers: nat.trousers, saddle: '#b23a2a', hat: '#1b1b1f', plume: '#c43c2a', horse: '#6b4428' },
+          { dx: 16, dz: 26, s: 1.2, coat: nat === NATIONS.fr ? '#2f5a34' : nat.coat, trousers: nat.trousers, saddle: '#b23a2a', hat: '#1b1b1f', plume: '#c43c2a', horse: '#4a2e1c' }]
+        : [{ dx: 0, dz: 0, s: 1.2, coat: nat.coat, trousers: nat.trousers, saddle: '#d6a72c', hat: '#1b1b1f', plume: '#f2f2f2', horse: '#f1ece0' }];
+      if (k + riders.length > this.courierCap) break;
       const y0 = this.scn.naval ? 0.5 : this.H(cv.x, cv.z);
       cv.y = y0;
       if (this.scn.naval) {
@@ -1184,7 +1183,7 @@ export class Diorama {
         const bob = moving ? Math.abs(Math.sin(ph)) * 3 : 0;
         const rock = moving ? Math.sin(ph) * 0.14 : Math.sin(this.time * 2 + k) * 0.03;
         eul.set(rock, -cv.h, 0, 'YXZ');
-        q.setFromEuler(eul); v3.set(cv.x, y0 + bob, cv.z); s3.setScalar(FIG * 1.2);
+        q.setFromEuler(eul); v3.set(cv.x, y0 + bob, cv.z); s3.setScalar(FIG * riders[0].s);
         // poussière soulevée au galop
         cv.dust -= dt;
         if (moving && cv.dust <= 0 && this.puffs.length < 500) {
@@ -1193,9 +1192,28 @@ export class Diorama {
           this.puffs.push({ x: bx + (Math.random() - 0.5) * 6, z: bz + (Math.random() - 0.5) * 6, y: this.H(bx, bz) + 2, r0: 3, life: 0, max: 1.1, vx: 0, vz: 0 });
         }
       }
-      mat4.compose(v3, q, s3);
-      for (const m of Object.values(P)) m.setMatrixAt(i, mat4);
-      k++;
+      const sh = Math.sin(cv.h), ch = Math.cos(cv.h);
+      riders.forEach((r, j) => {
+        const i = this.courierStart + k;
+        const key = c.side + (visit ? 'v' + j : '');
+        if (this.courierColored[i] !== key) {
+          const col = new THREE.Color();
+          P.coat.setColorAt(i, col.set(r.coat)); P.trousers.setColorAt(i, col.set(r.trousers)); P.saddle.setColorAt(i, col.set(r.saddle));
+          P.hat.setColorAt(i, col.set(r.hat)); P.plume.setColorAt(i, col.set(r.plume)); P.horse.setColorAt(i, col.set(r.horse)); P.steel.setColorAt(i, col.set('#d8d8de'));
+          for (const m of Object.values(P)) if (m.instanceColor) m.instanceColor.needsUpdate = true;
+          this.courierColored[i] = key;
+        }
+        if (j === 0) { mat4.compose(v3, q, s3); }
+        else {
+          // rang derrière le chef, dans le repère de sa marche
+          const ox = r.dx * ch - r.dz * sh, oz = r.dx * sh + r.dz * ch;
+          const px = cv.x + ox, pz = cv.z + oz;
+          const b2 = cv.moving ? Math.abs(Math.sin(this.time * 13 + j * 2.1)) * 3 : 0;
+          mat4.compose(v3.set(px, this.H(px, pz) + b2, pz), q, s3.setScalar(FIG * r.s));
+        }
+        for (const m of Object.values(P)) m.setMatrixAt(i, mat4);
+        k++;
+      });
     }
     for (const id of this.courierViews.keys()) if (!seen.has(id)) this.courierViews.delete(id);
     for (let j = k; j < (this.lastCourierCount || this.courierCap); j++) for (const m of Object.values(P)) m.setMatrixAt(this.courierStart + j, zero);

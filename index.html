@@ -167,7 +167,7 @@
 
     <!-- écritoire -->
     <div id="desk" class="panel" hidden>
-      <div class="panel-head"><h2>Écritoire de campagne</h2><span id="deskCouriers" class="muted"></span><button class="x" data-close>✕</button></div>
+      <div class="panel-head"><h2>Écritoire de campagne</h2><span id="deskCouriers" class="muted"></span><button class="btn-mini love" id="btnLove" hidden>✉ Écrire à Joséphine</button><button class="x" data-close>✕</button></div>
       <div class="desk-body">
         <div class="unit-list" id="unitList"></div>
         <div class="letter">
@@ -182,7 +182,18 @@
           <div class="letter-text" id="letterText"></div>
           <div class="letter-sig" id="letterSig"></div>
           <div class="seal-row">
+            <button class="btn-mini visit" id="btnVisit" hidden></button>
             <button class="btn gold" id="btnSeal" disabled>Cacheter et confier à une estafette</button>
+          </div>
+        </div>
+        <div class="letter love-letter" id="loveDesk" hidden>
+          <div class="letter-head" id="loveHead"></div>
+          <div class="love-picks" id="lovePicks"></div>
+          <div class="letter-text" id="loveText"></div>
+          <div class="letter-sig">N.</div>
+          <div class="seal-row">
+            <button class="btn-mini" id="btnLoveBack">Revenir aux dépêches</button>
+            <button class="btn gold" id="btnLoveSend">Cacheter de cire rouge et confier au courrier</button>
           </div>
         </div>
       </div>
@@ -222,7 +233,7 @@
     <div id="journal" class="panel" hidden>
       <div class="panel-head"><h2>Journal de la bataille</h2><button class="x" data-close>✕</button></div>
       <div class="jfilters" id="jFilters">
-        <button data-f="all" class="on">Tout</button><button data-f="order">Ordres expédiés</button><button data-f="report">Rapports</button><button data-f="alarm">Alertes</button>
+        <button data-f="all" class="on">Tout</button><button data-f="order">Ordres expédiés</button><button data-f="report">Rapports</button><button data-f="alarm">Alertes</button><button data-f="letter">Correspondance</button>
       </div>
       <div id="journalList" class="journal-list"></div>
     </div>

@@ -289,6 +289,17 @@ h3 { font-family: 'FellSC', serif; font-weight: normal; margin: 14px 0 6px; colo
 .adv .says button:disabled { opacity: .5; }
 #tAdv.pulse { animation: advPulse 1.4s ease-in-out 4; }
 @keyframes advPulse { 50% { box-shadow: 0 0 0 4px rgba(201,160,67,.7), 0 0 18px rgba(201,160,67,.9); } }
+.journal-list p.letter { border-color: #b0466a; }
+.journal-list p.letter blockquote { margin: 4px 0 0; padding: 4px 10px; font-family: 'Pinyon', cursive; font-size: 19px; line-height: 1.25; font-weight: normal; color: #3a1424; background: rgba(255,240,244,.55); border: 1px dashed #b0466a; border-radius: 3px; }
+.btn-mini.love { margin-left: auto; margin-right: 8px; color: #7a1d3d; border-color: #b0466a; background: #fbeef0; }
+.btn-mini.visit { margin-right: auto; align-self: center; }
+.love-letter { background: repeating-linear-gradient(transparent 0 29px, rgba(176,70,106,.10) 29px 30px), #fff9f4; }
+.love-letter .letter-text { color: #3a1424; }
+.love-picks { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 6px; }
+.love-picks .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.love-picks .row > span { font-style: italic; font-size: 13px; color: var(--ink2); min-width: 80px; }
+.love-picks button { font: inherit; font-size: 13px; padding: 2px 8px; background: #fbeef0; border: 1px solid #c98aa0; border-radius: 10px; color: #3a1424; max-width: 100%; text-align: left; }
+.love-picks button.on { background: #7a1d3d; color: #fff3f5; border-color: #7a1d3d; }
 .jfilters { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 8px; }
 .jfilters button { font: inherit; font-size: 13.5px; padding: 3px 10px; color: var(--ink); background: transparent; border: 1px solid #b8954a; border-radius: 12px; }
 .jfilters button.on { background: var(--navy); color: var(--paper); border-color: var(--navy); }

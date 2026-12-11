@@ -179,19 +179,21 @@ export const Sound = {
   update(dt, fx, hq) {
     if (!ctx || !enabled || !active || document.hidden) return;
     const now = ctx.currentTime;
-    let cannons = 0, muskets = 0, melee = 0, cv = 0, mv = 0;
+    let cannons = 0, muskets = 0, melee = 0, cv = 0, mv = 0, cheer = 0;
     for (const e of fx || []) {
       if (e.x === undefined) continue;
       const d = hq ? Math.hypot(e.x - hq.x, e.z - hq.z) : 2500;
       const v = Math.max(0.25, Math.min(1, 1600 / (d + 600)));
       if (e.type === 'fire') { if (e.kind === 'art' || e.kind === 'ship' || e.kind === 'frigate') { cannons++; cv = Math.max(cv, v); } else { muskets++; mv = Math.max(mv, v); } }
       if (e.type === 'melee') melee++;
+      if (e.type === 'cheer') cheer = Math.max(cheer, v);
     }
     intensity = Math.min(1, intensity * Math.exp(-dt / 20) + (cannons + muskets * 0.5 + melee) * 0.02);
     if (bed) bed.gain.setTargetAtTime(0.2 + intensity * 0.35, now, 2);
     if (cannons && now - lastCannon > 0.35 + Math.random() * 0.5) { lastCannon = now; cannon(cv); }
     if (muskets && now - lastMusket > 0.8 + Math.random()) { lastMusket = now; musketry(mv); }
     if (melee && now - lastClamor > 6) { lastClamor = now; clamor(0.8); }
+    if (cheer) { lastClamor = now; clamor(1.3 * cheer + 0.4); setTimeout(() => { if (ctx) clamor(1.0 * cheer + 0.3); }, 1600); drums(); }
     // ambiance de fond, même quand le temps est suspendu
     if (!nextAmbient) nextAmbient = now + 6;
     if (now > nextAmbient) {

@@ -115,7 +115,7 @@ export function createGame(scnId, opts = {}) {
     const sd = scn.sides[side];
     const hq = lm[sd.hq];
     st.sides[side] = {
-      hqX: hq.x, hqZ: hq.z, couriers: sd.couriers, queue: [], sent: [], hqUnit: null,
+      hqX: hq.x, hqZ: hq.z, couriers: sd.couriers, queue: [], sent: [], hqUnit: null, visits: scn.naval ? 0 : 3, mail: [],
     };
   }
   let k = 0;
@@ -356,9 +356,32 @@ export function nearestLandmark(st, x, z) {
 }
 
 export function couriersFree(st, side) {
-  const busy = st.couriers.filter((c) => c.side === side).length;
+  const busy = st.couriers.filter((c) => c.side === side && c.kind !== 'visit').length;
   return st.sides[side].couriers - busy;
 }
+
+// L'Empereur monte à cheval et va lui-même ranimer une troupe.
+export const visitsLeft = (st, side) => (st.sides[side].visits || 0);
+export const leaderAway = (st, side) => st.couriers.some((c) => c.side === side && c.kind === 'visit');
+export function leaderVisit(st, side, unitId) {
+  const u = unitById(st, unitId);
+  if (!u || !active(u) || visitsLeft(st, side) <= 0 || leaderAway(st, side)) return null;
+  st.sides[side].visits--;
+  const order = { unitId, action: 'visit', target: null, id: 'o' + st.nextId++, side, written: st.time };
+  const c = launchCourier(st, side, order, 'visit');
+  return c;
+}
+
+// Une lettre intime part par le courrier de France ; la réponse viendra plus tard.
+export function sendLetter(st, side, letter) {
+  const sd = st.sides[side];
+  sd.mail = sd.mail || [];
+  const e = log(st, side, `${fmtTime(st.time)} — Un courrier part au grand galop, porteur d'une lettre ${letter.toWhom}.`, 'letter');
+  e.letter = letter.text;
+  e.out = true;
+  sd.mail.push({ sentT: st.time, replyAt: st.time + 75 + Math.floor(rand(st) * 50), reply: letter.reply, from: letter.from, done: false });
+}
+export const letterPending = (st, side) => (st.sides[side].mail || []).some((m) => !m.done);
 
 // Rédige un ordre : il partira par estafette dès qu'un cavalier est disponible.
 export function issueOrder(st, side, order) {
@@ -382,7 +405,7 @@ function dispatchQueued(st, side) {
   }
 }
 
-function launchCourier(st, side, order) {
+function launchCourier(st, side, order, kind = 'courier') {
   const scn = scnOf(st);
   const u = unitById(st, order.unitId);
   const hq = hqPos(st, side);
@@ -390,16 +413,23 @@ function launchCourier(st, side, order) {
   const path = planPath(scn, type, hq.x, hq.z, u.x, u.z) || [{ x: u.x, z: u.z }];
   const c = {
     id: 'c' + st.nextId++, side, unitId: u.id, order, x: hq.x, z: hq.z, path, from: null,
-    phase: 'out', sentT: st.time, report: null, seg: null,
+    phase: 'out', sentT: st.time, report: null, seg: null, kind,
   };
   st.couriers.push(c);
   const lenEst = path.reduce((acc, p, i) => acc + Math.hypot(p.x - (i ? path[i - 1].x : hq.x), p.z - (i ? path[i - 1].z : hq.z)), 0);
   const spd = scn.naval ? 130 : 300;
+  const sd = scn.sides[side];
+  if (kind === 'visit') {
+    log(st, side, `${fmtTime(st.time)} — ${cap(sd.leaderTitle)} monte à cheval et, suivi de son escorte, part au galop rejoindre « ${u.name} ».`, 'order');
+    return c;
+  }
   const e = log(st, side, `${fmtTime(st.time)} — Une estafette part au galop pour « ${u.name} » (général ${u.gen.name}).`, 'order');
   e.letter = order.text || describeOrderShort(st, order);
   e.courierId = c.id;
   st.sides[side].sent.push({ courierId: c.id, orderId: order.id, unitId: u.id, sentT: st.time, expect: st.time + (2 * lenEst) / spd * 1.9 + 15, state: 'out', warned: false });
+  return c;
 }
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /* ----------------------------- visibilité ----------------------------- */
 export function viewRange(st, spyglass = true) {
@@ -558,6 +588,15 @@ export function step(st) {
     control(st);
     observe(st);
     checkSent(st);
+    for (const side of ['A', 'B']) {
+      for (const m of st.sides[side].mail || []) {
+        if (m.done || st.time < m.replyAt) continue;
+        m.done = true;
+        const e = log(st, side, m.from === 'de Vienne' ? `${fmtTime(st.time)} — Le courrier de Vienne est de retour.` : `${fmtTime(st.time)} — Un courrier poudreux arrive : une lettre ${m.from} !`, 'letter');
+        e.letter = m.reply;
+        fx.push({ type: 'mail', side });
+      }
+    }
     checkEnd(st);
   }
   if (st.time >= scn.end - 1e-6 && !st.result) finish(st, 'time');
@@ -870,7 +909,7 @@ function combat(st, dt, w, fx) {
     st.stats[u.side].lost += n;
     u.lastHitT = st.time;
     u.lossLog.push([st.time, n]);
-    const res = u.gen.moral * u.quality;
+    const res = u.gen.moral * u.quality * (u.inspiredUntil > st.time ? 1.4 : 1);
     u.morale -= ((n / before) * 100 * 1.9) / res;
     // grosse perte d'un coup
     u.lossLog = u.lossLog.filter((e) => st.time - e[0] < 10);
@@ -888,7 +927,7 @@ function combat(st, dt, w, fx) {
     // récupération
     if (st.time - u.lastHitT > 4) {
       const cap = 100 - 55 * (1 - u.men / u.maxMen);
-      const rate = (u.status === 'routed' ? 1.8 : 1.1) * u.gen.moral * w.moraleRegen;
+      const rate = (u.status === 'routed' ? 1.8 : 1.1) * u.gen.moral * w.moraleRegen * (u.inspiredUntil > st.time ? 1.8 : 1);
       if (u.morale < cap) u.morale = Math.min(cap, u.morale + rate * dt);
     }
     u.morale = Math.max(0, Math.min(100, u.morale));
@@ -955,7 +994,7 @@ function couriers(st, dt, w, fx) {
     const u = unitById(st, c.unitId);
     // capture par l'ennemi
     let captured = null;
-    for (const e of st.units) {
+    if (c.kind !== 'visit') for (const e of st.units) {
       if (e.side === side || !fighting(e)) continue;
       const R = e.type === 'cav' ? 360 : e.type === 'frigate' ? 380 : scn.naval ? 260 : 210;
       if (Math.hypot(e.x - c.x, e.z - c.z) < R && rand(st) < (e.type === 'cav' ? 0.35 : 0.2)) { captured = e; break; }
@@ -987,6 +1026,7 @@ function couriers(st, dt, w, fx) {
         if (!c.path.length) {
           if (Math.hypot(u.x - c.x, u.z - c.z) < 35) {
             deliver(st, c, u);
+            if (c.fxCheer) { fx.push({ type: 'cheer', x: u.x, z: u.z }); c.fxCheer = false; }
             c.phase = 'back';
             c.path = planPath(scn, scn.naval ? 'frigate' : 'courier', c.x, c.z, hq.x, hq.z) || [{ x: hq.x, z: hq.z }];
           } else target = { x: u.x, z: u.z };
@@ -1003,7 +1043,7 @@ function couriers(st, dt, w, fx) {
     if (target) {
       // deux estafettes au plus sur une même route : on attend son tour à l'embranchement
       const key = c.from && target.id ? segKey(c.from, target.id) : null;
-      if (key && c.seg !== key) {
+      if (key && c.seg !== key && c.kind !== 'visit') {
         const n = st.couriers.filter((o) => o !== c && o.seg === key).length;
         if (n >= 2) { c.waiting = true; keep.push(c); continue; }
         c.seg = key;
@@ -1015,6 +1055,7 @@ function couriers(st, dt, w, fx) {
       if (scn.naval) v = 135;
       else v = (nearRoad(scn, c.x, c.z, 45) ? 330 : 230) * (inWoods(scn, c.x, c.z) ? 0.6 : 1) * w.mud;
       v *= daylight(scn, st.time) < 0.3 ? 0.6 : 1;
+      if (c.kind === 'visit') v *= 0.8;
       const k = Math.min(1, (v * dt) / (d || 1));
       c.x += dx * k; c.z += dz * k;
       c.heading = Math.atan2(dx, -dz);
@@ -1031,9 +1072,34 @@ export function describeOrderShort(st, o) {
   return `${u ? u.name : '?'} : ${ACTIONS[o.action].label.toLowerCase()}${tgt}`;
 }
 
+function harangue(st, c, u) {
+  const scn = scnOf(st);
+  const sd = scn.sides[c.side];
+  const boosted = [];
+  for (const v of st.units) {
+    if (v.side !== c.side || !active(v)) continue;
+    const d = Math.hypot(v.x - u.x, v.z - u.z);
+    if (v !== u && d > 650) continue;
+    const gain = v === u ? 28 : 14;
+    v.morale = Math.min(100, v.morale + gain);
+    v.inspiredUntil = st.time + (v === u ? 60 : 40);
+    if (v.status === 'routed' && !nearestEnemy(st, v, 350, (o) => o.status !== 'routed')) {
+      v.morale = Math.max(v.morale, 52);
+      v.status = 'ok'; v.task = { kind: 'hold' }; v.order = null;
+    } else if (v.status !== 'routed') v.status = v.morale < 45 ? 'shaken' : 'ok';
+    boosted.push(v);
+  }
+  const cry = sd.nation === 'fr' ? '« Vive l\'Empereur ! »' : sd.nation === 'gb' ? '« Hurrah ! »' : sd.nation === 'ru' ? '« Ourra ! »' : '« Hurra ! »';
+  const others = boosted.length - 1;
+  log(st, c.side, `${fmtTime(st.time)} — ${cap(sd.leaderTitle)} passe au pas devant le front de « ${u.name} », ${sd.nation === 'fr' ? "dit quelques mots aux grenadiers, pince l'oreille d'un vieux sergent" : 'salue les hommes de son chapeau et leur parle de leur pays'}. ${cry} Les shakos se lèvent au bout des baïonnettes${others > 0 ? ` ; ${others} troupe${others > 1 ? 's' : ''} voisine${others > 1 ? 's' : ''} reprenne${others > 1 ? 'nt' : ''} courage à son passage` : ''}.`, 'report');
+  c.report = { unitId: u.id, snap: snapshot(st, u), near: [], visit: true };
+  c.fxCheer = true;
+}
+
 function deliver(st, c, u) {
   const scn = scnOf(st);
   const o = c.order;
+  if (c.kind === 'visit') { harangue(st, c, u); c.deliveredT = st.time; return; }
   if (u.status === 'routed') {
     c.report = { unitId: u.id, snap: snapshot(st, u), note: `L'estafette a trouvé « ${u.name} » en pleine déroute : l'ordre n'a pu être exécuté.` };
   } else {
@@ -1066,6 +1132,11 @@ function homecoming(st, c) {
   }
   K.own[r.unitId] = { ...r.snap, how: 'report' };
   const sn = r.snap;
+  if (r.visit) {
+    const sd = scnOf(st).sides[side];
+    log(st, side, `${T(st.time)} — ${cap(sd.leaderTitle)} est de retour sous sa tente. Il a vu « ${u.name} » de ses yeux : ${sn.men.toLocaleString('fr-FR')} hommes, ${moraleWord(sn.morale, sn.status)}. Il lui reste ${visitsLeft(st, side)} visite${visitsLeft(st, side) > 1 ? 's' : ''} à faire aujourd'hui.`, 'report');
+    return;
+  }
   if (r.note) {
     log(st, side, `${T(st.time)} — ${r.note}`, 'alarm');
   } else {

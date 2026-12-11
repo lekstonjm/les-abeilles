@@ -11,6 +11,8 @@ import { drawMap, mapHit, ENEMY_WORD, bearingWord } from './mapview.js';
 import { le, de } from './fr.js';
 import { Sound } from './audio.js';
 import { adviceFor, staffOf } from './advisors.js';
+import { spouseOf, composeLove, replyFor, OPENINGS, NEWS, FEELINGS, CLOSINGS } from './letters.js';
+import { leaderVisit, visitsLeft, leaderAway, sendLetter, letterPending } from './sim.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -266,7 +268,8 @@ function startPlayback() {
   setSpeed(G.speed);
   banner(`Le temps s'écoule jusqu'à ${fmtTime(st.turnEnd)}`);
   if (!G.follow) {
-    const c = st.couriers.find((x) => x.side === G.side && x.phase === 'out' && st.time - x.sentT < 1);
+    const fresh = st.couriers.filter((x) => x.side === G.side && x.phase === 'out' && st.time - x.sentT < 1);
+    const c = fresh.find((x) => x.kind === 'visit') || fresh[0];
     if (c) followCourier(c.id, true);
   }
 }
@@ -376,7 +379,10 @@ function renderAdvice() {
         const b = document.createElement('button');
         b.textContent = `Dicter : ${u.name} — ${ACTIONS[s.order.action].label.toLowerCase()}${t ? ' ' + t.name : ''}`;
         b.disabled = G.phase !== 'orders';
-        b.onclick = () => {
+        if (s.order.action === 'visit') {
+          b.textContent = `Y aller en personne : ${u.name}`;
+          b.onclick = () => { doVisit(s.order.unitId); renderAdvice(); };
+        } else b.onclick = () => {
           G.form = { unitId: s.order.unitId, action: s.order.action, target: s.order.target || null };
           closePanels('desk'); $('#desk').hidden = false; renderDesk();
         };
@@ -390,7 +396,7 @@ function renderAdvice() {
 }
 
 function updateJournalBadge() {
-  const n = G.st.journal[G.side].slice(G.seen[G.side] || 0).filter((e) => e.kind !== 'order').length;
+  const n = G.st.journal[G.side].slice(G.seen[G.side] || 0).filter((e) => e.kind !== 'order' && !e.out).length;
   const b = $('#jBadge');
   b.hidden = n <= 0;
   b.textContent = n;
@@ -450,6 +456,11 @@ function initPanels() {
   $$('[data-close]').forEach((b) => (b.onclick = () => closePanels()));
   $('#btnResume').onclick = () => closePanels();
   $('#letterText').onclick = finishLetter;
+  $('#btnVisit').onclick = () => { if (G.form.unitId) doVisit(G.form.unitId); };
+  $('#btnLove').onclick = () => openLove(!G.love);
+  $('#btnLoveBack').onclick = () => openLove(false);
+  $('#btnLoveSend').onclick = sendLove;
+  $('#loveText').onclick = finishLetter;
   document.querySelectorAll('#jFilters button').forEach((b) => (b.onclick = () => {
     G.jFilter = b.dataset.f;
     document.querySelectorAll('#jFilters button').forEach((x) => x.classList.toggle('on', x === b));
@@ -495,6 +506,55 @@ function toggleSpy() {
 }
 
 /* ---- écritoire ---- */
+function openLove(on) {
+  G.love = on;
+  if (on && !G.lovePick) G.lovePick = { open: 0, news: 'vrai', feel: 0, close: 0 };
+  $('.desk-body .letter:not(.love-letter)').hidden = on;
+  $('#loveDesk').hidden = !on;
+  if (on) renderLove(); else renderLetter();
+}
+
+function renderLove() {
+  const st = G.st, side = G.side, sp = spouseOf(st, side), P = G.lovePick;
+  $('#loveHead').textContent = letterHeader(st, side);
+  const box = $('#lovePicks');
+  box.innerHTML = '';
+  const row = (label, items, key) => {
+    const r = document.createElement('div'); r.className = 'row';
+    r.innerHTML = `<span>${label}</span>`;
+    items.forEach((it, i) => {
+      const b = document.createElement('button');
+      const val = it.id ?? i;
+      b.textContent = (it.label ?? it).replace('{n}', sp.name);
+      b.className = P[key] === val ? 'on' : '';
+      b.onclick = () => { P[key] = val; renderLove(); };
+      r.appendChild(b);
+    });
+    box.appendChild(r);
+  };
+  row('Commencer', OPENINGS, 'open');
+  row('Nouvelles', NEWS, 'news');
+  row('Le cœur', FEELINGS, 'feel');
+  row('Finir', CLOSINGS, 'close');
+  const pending = letterPending(st, side);
+  writeLetter(composeLove(st, side, P), true, $('#loveText'));
+  const s = $('#btnLoveSend');
+  s.disabled = pending || G.phase !== 'orders';
+  s.textContent = pending ? 'Un courrier est déjà en route : attendez la réponse' : 'Cacheter de cire rouge et confier au courrier';
+}
+
+function sendLove() {
+  const st = G.st, side = G.side, sp = spouseOf(st, side);
+  finishLetter();
+  Sound.seal();
+  const text = composeLove(st, side, G.lovePick);
+  const rep = replyFor(st, side, G.lovePick);
+  sendLetter(st, side, { text, toWhom: sp.to, reply: rep.text, from: rep.from });
+  toast(`La lettre ${sp.to} part au grand galop. La réponse mettra un bon moment à venir…`);
+  openLove(false);
+  updateJournalBadge();
+}
+
 function renderDesk() {
   const st = G.st, side = G.side, scn = G.scn;
   const K = st.knowledge[side].own;
@@ -508,13 +568,14 @@ function renderDesk() {
     const gone = r.status === 'destroyed' || r.status === 'captured';
     b.className = 'uitem' + (G.form.unitId === u.id ? ' on' : '') + (gone ? ' gone' : '');
     const near = r.x !== undefined ? nearestName(r.x, r.z) : '?';
-    const inFlight = st.couriers.filter((c) => c.side === side && c.unitId === u.id && c.phase === 'out').length;
+    const inFlight = st.couriers.filter((c) => c.side === side && c.unitId === u.id && c.phase === 'out' && c.kind !== 'visit').length;
+    const visiting = st.couriers.some((c) => c.side === side && c.unitId === u.id && c.phase === 'out' && c.kind === 'visit');
     const queued = st.sides[side].queue.filter((o) => o.unitId === u.id).length;
     const how = r.how === 'seen' ? 'vue à la longue-vue' : r.how === 'initial' ? 'position initiale' : 'rapport';
     b.innerHTML = `<span class="ty ${u.type}"></span><b>${u.name}</b><br>
       <span class="meta">Gén. ${u.gen.name} · fermeté ${stars(u.gen.moral, 0.6, 1.45)} · initiative ${stars(u.gen.autonomy, 0, 1)}</span><br>
       <span class="meta">${how} de ${fmtTime(r.t ?? st.time)} : ${r.men ? '~' + r.men.toLocaleString('fr-FR') + ' h, ' : ''}${moraleWord(r.morale ?? 80, r.status)}, près ${de(near)}${r.task ? ' — ' + r.task : ''}</span>
-      ${inFlight ? `<br><span class="st">✉ estafette en route</span>` : ''}${queued ? `<br><span class="st">⌛ ordre en attente d'un cavalier</span>` : ''}`;
+      ${inFlight ? `<br><span class="st">✉ estafette en route</span>` : ''}${visiting ? `<br><span class="st">🐎 ${scn.sides[side].leaderTitle} se rend auprès d'elle</span>` : ''}${queued ? `<br><span class="st">⌛ ordre en attente d'un cavalier</span>` : ''}`;
     b.onclick = () => { selectRecipient(u.id); };
     if (gone) b.disabled = true;
     list.appendChild(b);
@@ -528,6 +589,11 @@ function renderDesk() {
   $('#deskCouriers').textContent = `${couriersFree(st, side)} estafette(s) disponible(s) sur ${st.sides[side].couriers}`;
   $('#letterHead').textContent = letterHeader(st, side);
   $('#letterSig').textContent = signature(st, side);
+  const sp = spouseOf(st, side);
+  $('#btnLove').hidden = !sp;
+  if (sp) $('#btnLove').textContent = `✉ Écrire à ${sp.name}`;
+  if (!sp && G.love) openLove(false);
+  if (G.love) renderLove();
 }
 
 function stars(v, lo, hi) {
@@ -550,9 +616,9 @@ function selectRecipient(id) {
 }
 
 // la lettre s'écrit à la plume : seule la partie qui change est réécrite
-const pen = { text: '', shown: 0, raf: 0, stop: null };
-function writeLetter(text, animate = false) {
-  const el = $('#letterText');
+const pen = { text: '', shown: 0, raf: 0, stop: null, el: null };
+function writeLetter(text, animate = false, el = $('#letterText')) {
+  if (pen.el !== el) { pen.el = el; pen.text = ''; pen.shown = 0; }
   cancelAnimationFrame(pen.raf);
   if (pen.stop) { pen.stop(); pen.stop = null; }
   let k = 0;
@@ -605,6 +671,32 @@ function renderLetter() {
   } else writeLetter(need ? '… (désignez un point de repère)' : '');
   $('#btnSeal').disabled = !ok;
   highlightTarget(need ? f.target : null);
+  renderVisitBtn(u);
+}
+
+function renderVisitBtn(u) {
+  const st = G.st, side = G.side, b = $('#btnVisit');
+  const sd = G.scn.sides[side];
+  const n = visitsLeft(st, side);
+  if (G.scn.naval || !u) { b.hidden = true; return; }
+  b.hidden = false;
+  const away = leaderAway(st, side);
+  const r = st.knowledge[side].own[u.id] || {};
+  const gone = r.status === 'destroyed' || r.status === 'captured';
+  b.disabled = !n || away || gone || G.phase !== 'orders';
+  b.textContent = away ? `${cap(sd.leaderTitle)} est déjà parti au galop` : n ? `🐎 Me rendre moi-même auprès de cette troupe (${n} visite${n > 1 ? 's' : ''} restante${n > 1 ? 's' : ''})` : 'Plus de visites possibles aujourd\'hui';
+  b.title = 'Sa présence ranime la troupe et ses voisines : moral regagné, pertes mieux supportées pendant une heure, ralliement si elle fuyait loin de l\'ennemi.';
+}
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
+function doVisit(unitId) {
+  const st = G.st, side = G.side;
+  const u = unitById(st, unitId);
+  const c = leaderVisit(st, side, unitId);
+  const sd = G.scn.sides[side];
+  if (!c) { toast(`${cap(sd.leaderTitle)} ne peut pas partir maintenant.`); return; }
+  toast(`On selle le cheval blanc : ${sd.leaderTitle} partira rejoindre « ${u.name} » dès que le temps s'écoulera.`);
+  renderDesk(); updateHud(); refreshAdvisors();
 }
 
 function renderDispatches() {
@@ -652,9 +744,10 @@ function highlightTarget(id) {
 function followCourier(id, auto) {
   const c = G.st.couriers.find((x) => x.id === id);
   if (!c) return;
-  G.follow = { id, unitId: c.unitId };
+  G.follow = { id, unitId: c.unitId, kind: c.kind };
   const u = unitById(G.st, c.unitId);
-  toast(`${auto ? 'La longue-vue suit' : 'Vous suivez'} l'estafette partie pour « ${u.name} ». Faites glisser la vue pour reprendre la main.`);
+  const who = c.kind === 'visit' ? `${G.scn.sides[c.side].leaderTitle} et son escorte, partis` : "l'estafette partie";
+  toast(`${auto ? 'La longue-vue suit' : 'Vous suivez'} ${who} pour « ${u.name} ». Faites glisser la vue pour reprendre la main.`);
 }
 
 let roseYaw = null;
@@ -895,7 +988,7 @@ function renderJournal() {
   const box = $('#journalList');
   box.innerHTML = '';
   const F = G.jFilter || 'all';
-  const keep = (k) => F === 'all' || (F === 'order' ? k === 'order' : F === 'report' ? k === 'report' || k === 'intel' : k === 'alarm');
+  const keep = (k) => F === 'all' || (F === 'order' ? k === 'order' : F === 'report' ? k === 'report' || k === 'intel' : F === 'letter' ? k === 'letter' : k === 'alarm');
   const sent = st.sides[G.side].sent;
   let n = 0;
   for (let i = J.length - 1; i >= 0; i--) {
@@ -906,7 +999,11 @@ function renderJournal() {
     p.className = e.kind;
     p.textContent = e.text;
     if (i >= (G.seen[G.side] || 0)) p.style.fontWeight = 'bold';
-    if (e.kind === 'order' && e.letter) {
+    if (e.kind === 'letter' && e.letter) {
+      const q = document.createElement('blockquote');
+      q.textContent = e.letter;
+      p.appendChild(q);
+    } else if (e.kind === 'order' && e.letter) {
       const s = sent.find((x) => x.courierId === e.courierId);
       const back = s && s.state === 'back';
       const late = s && s.warned && !back;
@@ -1143,7 +1240,10 @@ function loop(now) {
     while (G.acc >= DT && n < 200) {
       G.acc -= DT; n++;
       const fx = step(st);
-      for (const e of fx) G.fx.push(e);
+      for (const e of fx) {
+        G.fx.push(e);
+        if (e.type === 'mail' && e.side === G.side) toast(`Un courrier arrive pour l'Empereur : voyez le journal, à « Correspondance ».`);
+      }
       if (st.time >= st.turnEnd - 1e-6 || st.result) { G.acc = 0; break; }
     }
     if (st.time >= st.turnEnd - 1e-6 || st.result) finishTurn();
@@ -1153,7 +1253,7 @@ function loop(now) {
     const p = G.dio.courierPos(G.follow.id);
     if (!c || c.phase !== 'out') {
       const u = unitById(st, G.follow.unitId);
-      if (c && c.phase === 'back') toast(`L'estafette a remis la dépêche à « ${u.name} » et tourne bride.`);
+      if (c && c.phase === 'back') toast(G.follow.kind === 'visit' ? `« Vive l'Empereur ! » — « ${u.name} » acclame son chef, qui tourne bride vers sa tente.` : `L'estafette a remis la dépêche à « ${u.name} » et tourne bride.`);
       else if (!c) toast(`On a perdu de vue l'estafette envoyée à « ${u.name} »…`);
       stopFollow();
     } else if (p) G.dio.track(p, dt);

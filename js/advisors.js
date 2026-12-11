@@ -1,6 +1,6 @@
 // Mode débutant : l'ordonnance et les maréchaux suggèrent des ordres.
 // Ils ne savent que ce que sait le quartier général : derniers rapports et observations.
-import { scnOf, unitById, couriersFree, actionsFor, fmtTime, TYPES, hqPos } from './sim.js';
+import { scnOf, unitById, couriersFree, actionsFor, fmtTime, TYPES, hqPos, visitsLeft, leaderAway } from './sim.js';
 import { landmarksById } from './terrain.js';
 import { le, de, a as au, sur } from './fr.js';
 
@@ -91,6 +91,10 @@ export function adviceFor(st, side) {
   }
   const routed = mine.filter((m) => m.r.status === 'routed');
   if (routed.length) say(aide, `${routed.map((m) => `« ${m.u.name} »`).join(', ')} ${routed.length > 1 ? 'refluent' : 'reflue'} en désordre. Ses officiers tentent de la rallier : aucun ordre n'y fera rien tant qu'elle n'aura pas repris ses esprits.`);
+  if (!naval && visitsLeft(st, side) > 0 && !leaderAway(st, side)) {
+    const weak = mine.filter((m) => m.r.status !== 'routed' && m.r.morale < 55 && st.time - m.r.t < 60).sort((x, y) => x.r.morale - y.r.morale)[0];
+    if (weak) say(aide, `${sire}, « ${weak.u.name} » chancelle. Votre présence au milieu des hommes ferait plus que dix ordres : il vous reste ${visitsLeft(st, side)} visite${visitsLeft(st, side) > 1 ? 's' : ''} à faire aujourd'hui.`, { unitId: weak.u.id, action: 'visit', target: null });
+  }
   const stale = mine.filter((m) => st.time - m.r.t > 75 && m.free).sort((a, b) => a.r.t - b.r.t)[0];
   if (stale) say(aide, `Nous n'avons plus de nouvelles de « ${stale.u.name} » depuis ${fmtTime(stale.r.t)}. Chaque estafette rapporte un compte rendu : lui écrire nous dira où elle en est.`);
   const soon = st.units.filter((u) => u.side === side && u.status === 'reserve' && u.arrive && u.arrive - st.time <= 60 && u.arrive >= st.time);
