@@ -2,6 +2,7 @@
 import { MAP_W, MAP_H, heightAt, roadList, isLand } from './terrain.js';
 import { NATIONS } from './scenarios.js';
 import { fmtTime, hqPos, unitById, TYPES } from './sim.js';
+import { presumedOwn, LOST } from './inventory.js';
 
 const contourCache = new Map();
 
@@ -192,6 +193,23 @@ export function drawMap(cv, scn, st, side, opts = {}) {
     drawBlock(g, P(r.x, r.z), u.type, nat.coat, false, r.status === 'routed' || gone, opts.selected === u.id);
     const [x, y] = P(r.x, r.z);
     if (!gone) view.unitHits.push({ id: u.id, x, y });
+    // position supposée d'après le dernier ordre remis
+    const pr = !gone && presumedOwn(st, side, u, r);
+    if (pr && pr.started) {
+      const [px, py] = P(pr.x, pr.z), [tx, ty] = P(pr.tx, pr.tz);
+      g.setLineDash([4, 4]); g.strokeStyle = 'rgba(27,36,64,.55)'; g.lineWidth = 1.4;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(tx, ty); g.stroke(); g.setLineDash([]);
+      const a = Math.atan2(ty - y, tx - x);
+      g.fillStyle = 'rgba(27,36,64,.55)';
+      g.beginPath(); g.moveTo(tx, ty); g.lineTo(tx - Math.cos(a - 0.4) * 9, ty - Math.sin(a - 0.4) * 9); g.lineTo(tx - Math.cos(a + 0.4) * 9, ty - Math.sin(a + 0.4) * 9); g.closePath(); g.fill();
+      if (Math.hypot(px - x, py - y) > 8) {
+        g.globalAlpha = 0.45;
+        drawBlock(g, [px, py], u.type, nat.coat, false, false, false);
+        g.globalAlpha = 1;
+        g.font = 'italic 10.5px Fell, Georgia, serif'; g.fillStyle = 'rgba(27,36,64,.8)';
+        label(pr.arrived ? 'supposée arrivée' : `supposée · ${fmtTime(st.time)}`, px + 12, py + 12);
+      }
+    }
     g.font = 'italic 11px Fell, Georgia, serif'; g.fillStyle = '#1b2440';
     const age = st.time - r.t;
     label(`${shortName(u.name)}${age > 2 ? ' · ' + fmtTime(r.t) : ''}`, x + 12, y - 6, opts.selected === u.id);
@@ -212,9 +230,9 @@ export function drawMap(cv, scn, st, side, opts = {}) {
     if (!u) continue;
     if (e.status === 'destroyed' || e.status === 'captured') continue;
     const age = st.time - e.t;
-    if (age > 120) continue;
+    if (age > LOST) continue;
     const nat = NATIONS[e.nation || u.nation] || NATIONS.gb;
-    g.globalAlpha = Math.max(0.3, 1 - age / 120);
+    g.globalAlpha = Math.max(0.3, 1 - age / LOST);
     drawBlock(g, P(e.x, e.z), e.type, nat.coat, true, e.status === 'routed', false);
     const [x, y] = P(e.x, e.z);
     g.font = 'italic 11px Fell, Georgia, serif'; g.fillStyle = '#7a1d1d';
@@ -223,6 +241,23 @@ export function drawMap(cv, scn, st, side, opts = {}) {
     label(`~${e.men.toLocaleString('fr-FR')} h · ${fmtTime(e.t)}`, x + 12, y + (shown ? 13 : 4));
     view.unitHits.push({ id: id, x, y, enemy: true });
     g.globalAlpha = 1;
+  }
+  // point désigné (inventaire, ou touché sur la carte)
+  if (opts.mark) {
+    const m = opts.mark;
+    const [x, y] = P(m.x, m.z);
+    if (m.r) {
+      g.setLineDash([5, 4]); g.strokeStyle = 'rgba(122,29,29,.7)'; g.lineWidth = 1.4; g.fillStyle = 'rgba(122,29,29,.07)';
+      g.beginPath(); g.arc(x, y, m.r * k, 0, 7); g.fill(); g.stroke(); g.setLineDash([]);
+    }
+    const hq = hqPos(st, side);
+    const [hx, hy] = P(hq.x, hq.z);
+    g.setLineDash([2, 5]); g.strokeStyle = 'rgba(122,29,29,.6)'; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(hx, hy); g.lineTo(x, y); g.stroke(); g.setLineDash([]);
+    g.strokeStyle = '#7a1d1d'; g.lineWidth = 2.2;
+    g.beginPath(); g.arc(x, y, 11, 0, 7); g.stroke();
+    g.beginPath(); g.moveTo(x - 17, y); g.lineTo(x - 5, y); g.moveTo(x + 5, y); g.lineTo(x + 17, y); g.moveTo(x, y - 17); g.lineTo(x, y - 5); g.moveTo(x, y + 5); g.lineTo(x, y + 17); g.stroke();
+    if (m.label) { g.font = 'bold italic 12px Fell, Georgia, serif'; g.fillStyle = '#7a1d1d'; g.fillText(m.label, x + 15, y - 12); }
   }
   // cadre
   g.strokeStyle = '#2a1c10'; g.lineWidth = 2; g.strokeRect(ox, oy, MAP_W * k, MAP_H * k);

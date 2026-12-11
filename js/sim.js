@@ -426,7 +426,7 @@ function launchCourier(st, side, order, kind = 'courier') {
   const e = log(st, side, `${fmtTime(st.time)} — Une estafette part au galop pour « ${u.name} » (général ${u.gen.name}).`, 'order');
   e.letter = order.text || describeOrderShort(st, order);
   e.courierId = c.id;
-  st.sides[side].sent.push({ courierId: c.id, orderId: order.id, unitId: u.id, sentT: st.time, expect: st.time + (2 * lenEst) / spd * 1.9 + 15, state: 'out', warned: false });
+  st.sides[side].sent.push({ courierId: c.id, orderId: order.id, unitId: u.id, action: order.action, target: order.target, sentT: st.time, expect: st.time + (2 * lenEst) / spd * 1.9 + 15, state: 'out', warned: false });
   return c;
 }
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);

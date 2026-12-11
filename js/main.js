@@ -12,7 +12,8 @@ import { le, de } from './fr.js';
 import { Sound } from './audio.js';
 import { adviceFor, staffOf } from './advisors.js';
 import { spouseOf, composeLove, replyFor, OPENINGS, NEWS, FEELINGS, CLOSINGS } from './letters.js';
-import { leaderVisit, visitsLeft, leaderAway, sendLetter, letterPending } from './sim.js';
+import { leaderVisit, visitsLeft, leaderAway, sendLetter, letterPending, visibleFromHQ } from './sim.js';
+import { inventory } from './inventory.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -404,7 +405,9 @@ function updateJournalBadge() {
 
 /* ------------------------------ panneaux ------------------------------ */
 function closePanels(except) {
-  for (const id of ['desk', 'mapPanel', 'journal', 'ingame', 'objPanel', 'advPanel']) if (id !== except) $('#' + id).hidden = true;
+  for (const id of ['desk', 'mapPanel', 'journal', 'ingame', 'objPanel', 'advPanel', 'invPanel']) if (id !== except) $('#' + id).hidden = true;
+  $('#tInv').classList.toggle('on', except === 'invPanel');
+  if (except !== 'mapPanel') { G.mapMark = null; $('#mapPoint').hidden = true; }
   $('#tAdv').classList.toggle('on', except === 'advPanel');
   $('#tDesk').classList.toggle('on', except === 'desk');
   $('#tMap').classList.toggle('on', except === 'mapPanel');
@@ -432,6 +435,7 @@ function togglePanel(id) {
   }
   if (id === 'journal') renderJournal();
   if (id === 'objPanel') renderObjectives();
+  if (id === 'invPanel') renderInventory();
 }
 
 function initPanels() {
@@ -441,6 +445,14 @@ function initPanels() {
   };
   $('#tMap').onclick = () => togglePanel('mapPanel');
   $('#tJournal').onclick = () => togglePanel('journal');
+  $('#tInv').onclick = () => togglePanel('invPanel');
+  $$('#invTabs button').forEach((b) => (b.onclick = () => {
+    G.invTab = b.dataset.f;
+    $$('#invTabs button').forEach((x) => x.classList.toggle('on', x === b));
+    renderInventory();
+  }));
+  $('#mapPointSpy').onclick = () => { const m = G.mapMark; if (m) { closePanels(); aimSpyglass(m.x, m.z, m.what); } };
+  $('#mapPointClose').onclick = () => { G.mapMark = null; $('#mapPoint').hidden = true; renderMap(); };
   $('#tObj').onclick = () => togglePanel('objPanel');
   $('#tAdv').onclick = () => togglePanel('advPanel');
   $('#btnAdv').onclick = () => { G.st.advisors = !G.st.advisors; refreshAdvisors(); closePanels(); };
@@ -486,6 +498,7 @@ function initPanels() {
     else if (e.key === 'c' || e.key === 'C' || e.key === 'm') togglePanel('mapPanel');
     else if (e.key === 'e' || e.key === 'E') $('#tDesk').click();
     else if (e.key === 'j' || e.key === 'J') togglePanel('journal');
+    else if (e.key === 't' || e.key === 'T') togglePanel('invPanel');
     else if (e.key === 'o' || e.key === 'O') togglePanel('objPanel');
     else if ((e.key === 'a' || e.key === 'A') && G.st && G.st.advisors) togglePanel('advPanel');
     else if (e.key === 'Escape') closePanels();
@@ -807,7 +820,7 @@ function mapTap(sx, sy) {
     return;
   }
   const id = mapHit(v, sx, sy);
-  if (!id) return;
+  if (!id) { const [wx, wz] = v.toWorld(sx, sy); markMap(wx, wz); return; }
   if (G.mapPick && G.phase === 'orders') {
     G.form.target = id;
     closePanels('desk'); $('#desk').hidden = false; renderDesk();
@@ -882,7 +895,99 @@ function initMapControls() {
 
 function renderMap() {
   if ($('#mapPanel').hidden) return;
-  G.mapView = drawMap($('#mapCanvas'), G.scn, G.st, G.side, { yaw: G.dio.yaw, fov: G.dio.fov, target: G.form.target, selected: G.form.unitId, ...G.mapCam });
+  G.mapView = drawMap($('#mapCanvas'), G.scn, G.st, G.side, { yaw: G.dio.yaw, fov: G.dio.fov, target: G.form.target, selected: G.form.unitId, mark: G.mapMark, ...G.mapCam });
+}
+
+/* ---- point désigné, longue-vue, inventaire ---- */
+const WIND8 = ['au nord', 'au nord-est', "à l'est", 'au sud-est', 'au sud', 'au sud-ouest', "à l'ouest", 'au nord-ouest'];
+function spotWords(x, z) {
+  const hq = hqPos(G.st, G.side);
+  const d = Math.hypot(x - hq.x, z - hq.z);
+  const b = ((Math.atan2(x - hq.x, -(z - hq.z)) * 180) / Math.PI + 360) % 360;
+  const dist = d < 1000 ? `${Math.round(d / 50) * 50} m` : `${(Math.round(d / 100) / 10).toLocaleString('fr-FR')} km`;
+  return { d, txt: `à ${dist} ${WIND8[Math.round(b / 45) % 8]} de la tente, près ${de(nearestName(x, z))}` };
+}
+
+function aimSpyglass(x, z, what) {
+  stopFollow();
+  const hq = hqPos(G.st, G.side);
+  const d = Math.max(60, Math.hypot(x - hq.x, z - hq.z));
+  G.dio.lookAtPoint(G.st, { x, z });
+  G.dio.setFov(Math.max(5, Math.min(30, (2 * Math.atan(260 / d) * 180) / Math.PI)));
+  const seen = visibleFromHQ(G.st, G.side, x, z, true);
+  toast(`La longue-vue se tourne vers ${what || 'le point désigné'}, ${spotWords(x, z).txt}.${seen ? '' : " On n'y distingue pas grand-chose d'ici : relief, bois, distance ou temps bouché."}`);
+}
+
+function markMap(x, z, opts = {}) {
+  G.mapMark = { x, z, r: opts.r || 0, label: opts.label || '', what: opts.what };
+  const seen = visibleFromHQ(G.st, G.side, x, z, true);
+  $('#mapPointText').innerHTML = `${opts.html || '<b>Point désigné</b>'}<br><span class="muted">${spotWords(x, z).txt} · ${seen ? 'en vue depuis la tente' : 'hors de vue depuis la tente'}</span>`;
+  $('#mapPoint').hidden = false;
+  renderMap();
+}
+
+function showOnMap(x, z, opts) {
+  closePanels('mapPanel');
+  $('#mapPanel').hidden = false;
+  G.mapPick = false;
+  G.mapCam = { ...G.mapCam, zoom: Math.max(G.mapCam.zoom || 1, 2.6), cx: x, cz: z, init: true };
+  renderMap(); clampMap();
+  markMap(x, z, opts);
+}
+
+const TYPE_ICON = { inf: '╳', cav: '╱', art: '●', ship: '⛵', frigate: '⛵' };
+function ago(m) { m = Math.round(m); return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : `il y a ${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; }
+const km = (r) => (r >= 1000 ? (Math.round(r / 100) / 10).toLocaleString('fr-FR') + ' km' : Math.round(r / 50) * 50 + ' m');
+
+function renderInventory() {
+  if ($('#invPanel').hidden || !G.st) return;
+  const tab = G.invTab || 'own';
+  const list = inventory(G.st, G.side).filter((e) => e.own === (tab === 'own'));
+  const box = $('#invList');
+  const groups = { sure: 'Position avérée', guess: 'Position supposée', lost: tab === 'own' ? 'Perdues ou sans nouvelles' : 'Perdues de vue ou hors de combat' };
+  const nameOf = (e) => (e.name ? `« ${e.name} »` : (ENEMY_WORD[e.type] || 'Troupe ennemie') + ' non identifiée');
+  const html = [];
+  for (const cat of ['sure', 'guess', 'lost']) {
+    const rows = list.filter((e) => e.cat === cat);
+    html.push(`<h3 class="inv-h ${cat}">${groups[cat]} <span class="muted">(${rows.length})</span></h3>`);
+    if (!rows.length) { html.push('<p class="muted inv-none">Aucune.</p>'); continue; }
+    for (const e of rows) {
+      const src = e.own ? (e.how === 'seen' ? 'vue' : e.how === 'initial' ? 'position de départ' : 'rapport') : 'vue';
+      const when = `${src} à <b>${fmtTime(e.t)}</b> (${ago(e.age)})`;
+      const lines = [];
+      if (cat === 'lost') lines.push(`<span class="why">${e.why}</span> — dernière position près ${de(e.near)}, ${when}`);
+      else lines.push(`Près ${de(e.near)}, ${when}`);
+      if (e.own && cat !== 'lost') lines.push(`${e.men.toLocaleString('fr-FR')} h · ${moraleWord(e.morale, e.status)}${e.task ? ' · ' + e.task : ''}`);
+      if (!e.own && cat !== 'lost') lines.push(`~${e.men.toLocaleString('fr-FR')} h estimés${e.status === 'routed' ? ' · en déroute' : ''}`);
+      if (e.presumed) {
+        const p = e.presumed;
+        lines.push(`<i>Supposée</i> : ${p.verb} ${le(p.lm)}${p.arrived ? ', devrait y être depuis ' + fmtTime(p.eta) : p.started ? `, en chemin · arrivée vers ${fmtTime(p.eta)}` : `, va se mettre en marche · arrivée vers ${fmtTime(p.eta)}`}`);
+      } else if (e.radius) lines.push(`<i>Supposée</i> : a pu se déplacer de ${km(e.radius)} depuis`);
+      if (e.pending) lines.push(`✉ Ordre en route (parti à ${fmtTime(e.pending.sentT)})`);
+      const btnWrite = e.own && cat !== 'lost' && G.phase === 'orders' ? `<button data-w="${e.id}">✉ Écrire</button>` : '';
+      html.push(`<div class="inv-row ${e.own ? 'own' : 'foe'} ${cat}"><span class="ic">${TYPE_ICON[e.type] || '•'}</span><div class="tx"><b>${nameOf(e)}</b>${e.own && e.gen ? ` <span class="muted">· ${e.gen}</span>` : ''}<br>${lines.join('<br>')}</div><div class="bt"><button data-m="${e.id}">🗺 Carte</button><button data-s="${e.id}">🔭 Longue-vue</button>${btnWrite}</div></div>`);
+    }
+  }
+  box.innerHTML = html.join('');
+  const byId = new Map(list.map((e) => [e.id, e]));
+  const spot = (e) => ({ x: e.gx ?? e.x, z: e.gz ?? e.z });
+  box.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => {
+    const e = byId.get(b.dataset.m);
+    const p = spot(e);
+    const kind = e.cat === 'sure' ? 'position avérée' : e.cat === 'guess' ? 'position supposée' : 'dernière position connue';
+    const detail = e.presumed ? `${e.how === 'seen' ? 'vue' : 'rapport'} à ${fmtTime(e.t)}, puis ${e.presumed.verb} ${le(e.presumed.lm)}` : `${e.own && e.how !== 'seen' ? 'rapport' : 'vue'} à ${fmtTime(e.t)} (${ago(e.age)})${e.radius ? ` · a pu aller jusqu'à ${km(e.radius)}` : ''}`;
+    showOnMap(p.x, p.z, { r: e.radius || 0, label: e.own ? '' : (e.name ? '' : ENEMY_WORD[e.type] || ''), what: nameOf(e), html: `<b>${nameOf(e)}</b> — ${kind}<br>${detail}` });
+  }));
+  box.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => {
+    const e = byId.get(b.dataset.s);
+    const p = spot(e);
+    closePanels();
+    aimSpyglass(p.x, p.z, nameOf(e) + (e.cat === 'sure' ? '' : e.cat === 'guess' ? ' (là où on la suppose)' : " (là où on l'a vue pour la dernière fois)"));
+  }));
+  box.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => {
+    selectRecipient(b.dataset.w);
+    closePanels('desk'); $('#desk').hidden = false; renderDesk();
+  }));
 }
 
 /* ---- ordre du jour ---- */
@@ -923,6 +1028,7 @@ const TUTO = [
   { sel: '#view', area: 'center', title: 'Regarder', text: "Faites glisser pour tourner la tête. Pincez l'écran (ou la molette) pour régler la longue-vue. Touchez une troupe amie pour lui écrire, un repère pour le désigner comme objectif." },
   { sel: '#tSpy', title: 'La longue-vue', text: "À l'œil nu, on ne distingue que les troupes proches. La longue-vue porte loin… sauf dans le brouillard, la pluie, au crépuscule ou derrière la fumée de la poudre." },
   { sel: '#tMap', title: "La carte d'état-major", text: "Vos troupes y figurent là où le dernier rapport les plaçait : elles ont peut-être bougé depuis ! L'ennemi apparaît là où on l'a aperçu. Glissez et pincez pour zoomer." },
+  { sel: '#tInv', title: 'Inventaire des troupes', text: "Où sont vos troupes et celles de l'ennemi : position avérée (avec l'heure), supposée, ou perdue. Un bouton les montre sur la carte, un autre y pointe la longue-vue." },
   { sel: '#tDesk', title: "L'écritoire", text: "Choisissez une troupe, une action (marcher, occuper, attaquer, tenir…) et un point de repère : ferme, pont, village. Puis cachetez la dépêche." },
   { sel: '#hudCouriers', title: 'Les estafettes', text: "Chaque dépêche part avec un cavalier. Il met du temps, peut être intercepté si l'ennemi tient la route, et revient avec un rapport. Leur nombre est compté : choisissez bien vos ordres." },
   { sel: '#tGo', title: "Laisser le temps s'écouler", text: "Quand vos dépêches sont parties, une demi-heure de bataille se déroule sous vos yeux. Les troupes sans ordre agissent selon l'initiative de leur général." },
@@ -1280,7 +1386,9 @@ function loop(now) {
   } else if (G.st) G.toasted = st.journal[G.side].length;
   hudT += dt; mapT += dt;
   if (hudT > 0.25) { hudT = 0; updateHud(); updateJournalBadge(); if (!$('#journal').hidden && G.phase === 'playing') renderJournal(); }
+  if (mapT > 0.5 && !$('#invPanel').hidden && G.phase !== 'orders') renderInventory();
   if (mapT > 0.5 && !$('#mapPanel').hidden) { mapT = 0; renderMap(); }
+  if (mapT > 0.5) mapT = 0;
 }
 
 /* ------------------------------ démarrage ------------------------------ */
